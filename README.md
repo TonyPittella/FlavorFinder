@@ -1,50 +1,214 @@
-# Welcome to your Expo app 👋
+# 🍳 FlavorFinder
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A native Android/iOS recipe app powered by a full RAG (Retrieval-Augmented Generation) pipeline. Describe what's in your fridge or what you're craving — the app finds the closest real recipe via semantic vector search, then uses an LLM to adapt it to your dietary needs on the fly.
 
-## Get started
+Built as a portfolio project to demonstrate applied AI/ML, data engineering, and full-stack native mobile development.
 
-1. Install dependencies
+---
 
-   ```bash
-   npm install
-   ```
+## What It Does
 
-2. Start the app
+- 🔍 **Semantic search** — type what you have or what you want, vector search finds the closest matching recipe by *meaning*, not just keywords
+- 🤖 **LLM adaptation** — Llama 3.1 rewrites the recipe to meet your dietary restrictions (gluten-free, vegan, nut allergy, etc.)
+- 📱 **Native mobile UI** — bottom tab navigation, shared gradient header, live Supabase-powered Explore screen
+- 🖼️ **Lazy image loading** — Unsplash photos fetched on first view and cached permanently — no bulk API abuse
+- 💾 **5,200+ real recipes** — seeded from the RecipeNLG dataset via a Python/Pandas cleaning pipeline
 
-   ```bash
-   npx expo start
-   ```
+---
 
-In the output, you'll find options to open the app in a
+## Tech Stack
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+| Layer | Technology |
+|---|---|
+| Frontend | Expo SDK 54 (React Native) — iOS & Android |
+| Navigation | Expo Router (file-based) |
+| Database | Supabase — PostgreSQL + pgvector |
+| Vector Search | pgvector `match_recipes()` SQL function, cosine similarity |
+| Embeddings | Hugging Face Inference API — `sentence-transformers/all-MiniLM-L6-v2` (384-dim) |
+| LLM | Groq API — `llama-3.1-8b-instant` |
+| Auth Storage | `expo-secure-store` (encrypted session tokens) |
+| Data Pipeline | Python, Pandas, rapidfuzz — Google Colab |
+| Image Pipeline | Unsplash API — lazy-fetch per recipe, ID cached in Supabase |
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+---
 
-## Get a fresh project
+## AI/ML Architecture
 
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+User prompt ("I have chicken and lemon, make it gluten free")
+         ↓
+Embed via sentence-transformers/all-MiniLM-L6-v2
+         ↓  (384-dimension vector)
+pgvector cosine similarity search → match_recipes() SQL function
+         ↓  (top matching recipe from 5,300+)
+Full recipe + user prompt → Groq API (Llama 3.1 8B)
+         ↓
+Adapted recipe returned
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+**This demonstrates:**
+- **RAG (Retrieval-Augmented Generation)** — vector search grounds the LLM in real recipe data, reducing hallucination
+- **Semantic embeddings** — queries match by meaning, not keyword overlap ("citrus herb chicken" matches "lemon garlic chicken")
+- **Dietary adaptation** — LLM rewrites ingredients and instructions to constraints without hardcoded rules
 
-## Learn more
+---
 
-To learn more about developing your project with Expo, look at the following resources:
+## Database Schema
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Five tables in Supabase:
 
-## Join the community
+| Table | Purpose |
+|---|---|
+| `recipes` | Base recipe data + `embedding vector(384)` column |
+| `ingredients` | Canonical ingredient list with allergen/dietary flags |
+| `recipe_ingredients` | Join table — quantity, unit, prep notes per recipe |
+| `adaptations` | Cached LLM adaptations with GIN-indexed `constraint_tags` — reused on future identical requests |
+| `substitutions` | Ingredient swap suggestions for dietary modifications |
 
-Join our community of developers creating universal apps.
+**Production table:** `public_recipes` — ~5,300 recipes seeded from RecipeNLG dataset. RLS enabled with public SELECT policy.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+**Key SQL function:**
+```sql
+create or replace function match_recipes(
+  query_embedding vector(384),
+  match_threshold float default 0.5,
+  match_count     int   default 5
+)
+returns table (id uuid, title text, similarity float)
+language sql as $$
+  select id, title, 1 - (embedding <=> query_embedding) as similarity
+  from recipes
+  where 1 - (embedding <=> query_embedding) > match_threshold
+  order by embedding <=> query_embedding
+  limit match_count;
+$$;
+```
+
+---
+
+## App Structure
+
+```
+app/
+  _layout.tsx              ← Root Stack navigator, SafeAreaProvider
+  (tabs)/
+    _layout.tsx            ← Bottom tab bar (5 visible tabs)
+    index.tsx              ← Home
+    explore.tsx            ← Live Supabase search + RecipeCard grid
+    saved.tsx
+    shopping.tsx
+    profile.tsx
+    popular.tsx            ← Hidden from tab bar (href: null pattern)
+    quick.tsx
+    recommended.tsx
+    surprise.tsx
+  recipe/
+    [id].tsx               ← Dynamic route — recipe detail screen
+components/
+  AppHeader.tsx            ← Shared gradient header (yellow→red), search bar
+  RecipeCard.tsx           ← Card component with lazy Unsplash image load
+lib/
+  supabase.js              ← Supabase client, SecureStore adapter, AppState refresh
+```
+
+---
+
+## Data Pipeline
+
+Recipes sourced from the [RecipeNLG dataset](https://recipenlg.cs.put.poznan.pl/) and cleaned via Python in Google Colab before upload:
+
+- Null handling and column normalization
+- Fuzzy deduplication using `rapidfuzz`
+- Schema mapping to match Supabase table structure
+- Batched upload to Supabase with error logging
+- Result: ~5,300 clean recipes in `public_recipes`
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js 18+
+- Expo CLI (`npm install -g expo-cli`)
+- Expo Go app on Android or iOS
+- Supabase account (free tier)
+- Groq API key (free tier — [console.groq.com](https://console.groq.com))
+- Hugging Face API key (free tier — [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens))
+
+### Setup
+
+```bash
+git clone https://github.com/YOUR_USERNAME/FlavorFinder.git
+cd FlavorFinder
+npm install
+```
+
+Create a `.env` file in the project root:
+
+```env
+EXPO_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key_here
+```
+
+> **Note:** Supabase uses publishable keys (anon keys are legacy). Get yours from Supabase dashboard → Settings → API.
+
+Create an `env.d.ts` in the project root to resolve TypeScript squiggles:
+
+```ts
+declare namespace NodeJS {
+  interface ProcessEnv {
+    EXPO_PUBLIC_SUPABASE_URL: string;
+    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: string;
+  }
+}
+```
+
+### Run the app
+
+```bash
+npx expo start --clear
+```
+
+Scan the QR code with Expo Go on your device.
+
+---
+
+## Key Technical Decisions
+
+**Why Supabase over Firebase?**
+pgvector. The entire retrieval system depends on storing embeddings as first-class database columns and running cosine similarity queries against them. Supabase is PostgreSQL — pgvector is a one-line extension install. Firebase has no equivalent.
+
+**Why no separate backend server?**
+Supabase's JS SDK and the Groq API can both be called directly from the app at this stage. No Express/FastAPI layer needed. The architecture allows adding one later when self-hosting the model — Groq calls become model endpoint calls, nothing else changes.
+
+**Why `expo-secure-store` instead of `AsyncStorage`?**
+AsyncStorage's native module is null in some Expo Go environments — caused a production crash on device. `expo-secure-store` is first-party Expo, always available, and encrypts tokens at rest. Strictly better for auth session storage.
+
+**Why lazy-fetch images?**
+Unsplash free tier is 50 requests/hour. Pre-loading 5,300 recipes upfront would take 100+ hours and flag the account. Lazy-fetch means each image is pulled once on first view and cached permanently in Supabase — zero wasted budget on recipes nobody looks at.
+
+---
+
+## Roadmap
+
+- [x] Supabase schema + pgvector setup
+- [x] Embedding pipeline (Hugging Face Inference API)
+- [x] Vector similarity search (`match_recipes` SQL function)
+- [x] LLM recipe adaptation (Groq + Llama 3.1)
+- [x] RecipeNLG data pipeline (Python/Pandas/Colab)
+- [x] React Native app — bottom tab navigation, AppHeader, Explore screen
+- [x] RecipeCard + recipe detail screen
+- [x] Lazy Unsplash image pipeline
+- [x] Supabase auth client (SecureStore, env vars, AppState refresh)
+- [ ] Camera → ingredient detection (vision model)
+- [ ] User authentication (Supabase Auth)
+- [ ] Saved recipes + shopping list (user-scoped RLS)
+- [ ] Self-hosted model via Ollama (replace Groq API calls)
+- [ ] App Store & Google Play submission
+
+---
+
+## Why This Project
+
+Most recipe apps are a single LLM call. This one is built around a proper RAG architecture — embeddings, vector search, and LLM adaptation as separate, composable layers. The data pipeline, schema design, and mobile implementation were all built from scratch. The goal is to eventually swap the managed APIs for self-hosted models and ship to both stores.

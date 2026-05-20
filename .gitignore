@@ -3,11 +3,23 @@
 # dependencies
 node_modules/
 
+#Environment
+.env
+.env.local
+.env.development
+.env.production
+
 # Expo
 .expo/
 dist/
 web-build/
 expo-env.d.ts
+
+
+# Editor
+.vscode/
+.idea/
+
 
 # Native
 .kotlin/
@@ -29,9 +41,6 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
-
-# local env files
-.env*.local
 
 # typescript
 *.tsbuildinfo
