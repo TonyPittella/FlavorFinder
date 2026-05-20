@@ -1,112 +1,85 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { useEffect, useState } from "react";
+import { ScrollView, View, Text, StyleSheet, ActivityIndicator } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import { RecipeCard, Recipe } from "../../components/RecipeCard";
+import { supabase } from "@/lib/supabase"; // adjust path if needed
 
-import { Collapsible } from '@/components/ui/collapsible';
-import { ExternalLink } from '@/components/external-link';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Fonts } from '@/constants/theme';
+export default function QuickRecipes() {
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [loading, setLoading] = useState(true);
 
-export default function TabTwoScreen() {
+  useEffect(() => {
+    async function fetchQuickRecipes() {
+      const { data, error } = await supabase
+        .from("public_recipes")
+        .select("id, title, cuisine_type, difficulty, prep_time, servings, unsplash_photo_id")
+        .lte("prep_time", 30)
+        .order("data_quality_score", { ascending: false })
+        .limit(50);
+
+      if (error) {
+        console.error("[QuickRecipes] fetch error:", error.message);
+      } else {
+        setRecipes(
+          (data ?? []).map((r) => ({
+            id: r.id,
+            title: r.title,
+            cuisine_type: r.cuisine_type,
+            difficulty: r.difficulty,
+            prepTime: r.prep_time ? `${r.prep_time} min` : undefined,
+            servings: r.servings,
+            unsplash_photo_id: r.unsplash_photo_id,
+          }))
+        );
+      }
+
+      setLoading(false);
+    }
+
+    fetchQuickRecipes();
+  }, []);
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#D0D0D0', dark: '#353636' }}
-      headerImage={
-        <IconSymbol
-          size={310}
-          color="#808080"
-          name="chevron.left.forwardslash.chevron.right"
-          style={styles.headerImage}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText
-          type="title"
-          style={{
-            fontFamily: Fonts.rounded,
-          }}>
-          Explore
-        </ThemedText>
-      </ThemedView>
-      <ThemedText>This app includes example code to help you get started.</ThemedText>
-      <Collapsible title="File-based routing">
-        <ThemedText>
-          This app has two screens:{' '}
-          <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> and{' '}
-          <ThemedText type="defaultSemiBold">app/(tabs)/explore.tsx</ThemedText>
-        </ThemedText>
-        <ThemedText>
-          The layout file in <ThemedText type="defaultSemiBold">app/(tabs)/_layout.tsx</ThemedText>{' '}
-          sets up the tab navigator.
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/router/introduction">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Android, iOS, and web support">
-        <ThemedText>
-          You can open this project on Android, iOS, and the web. To open the web version, press{' '}
-          <ThemedText type="defaultSemiBold">w</ThemedText> in the terminal running this project.
-        </ThemedText>
-      </Collapsible>
-      <Collapsible title="Images">
-        <ThemedText>
-          For static images, you can use the <ThemedText type="defaultSemiBold">@2x</ThemedText> and{' '}
-          <ThemedText type="defaultSemiBold">@3x</ThemedText> suffixes to provide files for
-          different screen densities
-        </ThemedText>
-        <Image
-          source={require('@/assets/images/react-logo.png')}
-          style={{ width: 100, height: 100, alignSelf: 'center' }}
-        />
-        <ExternalLink href="https://reactnative.dev/docs/images">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Light and dark mode components">
-        <ThemedText>
-          This template has light and dark mode support. The{' '}
-          <ThemedText type="defaultSemiBold">useColorScheme()</ThemedText> hook lets you inspect
-          what the user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Animations">
-        <ThemedText>
-          This template includes an example of an animated component. The{' '}
-          <ThemedText type="defaultSemiBold">components/HelloWave.tsx</ThemedText> component uses
-          the powerful{' '}
-          <ThemedText type="defaultSemiBold" style={{ fontFamily: Fonts.mono }}>
-            react-native-reanimated
-          </ThemedText>{' '}
-          library to create a waving hand animation.
-        </ThemedText>
-        {Platform.select({
-          ios: (
-            <ThemedText>
-              The <ThemedText type="defaultSemiBold">components/ParallaxScrollView.tsx</ThemedText>{' '}
-              component provides a parallax effect for the header image.
-            </ThemedText>
-          ),
-        })}
-      </Collapsible>
-    </ParallaxScrollView>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <View style={styles.header}>
+        <LinearGradient
+          colors={["#b91c1c", "#facc15"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.iconBox}
+        >
+          <Ionicons name="time-outline" size={28} color="white" />
+        </LinearGradient>
+        <View>
+          <Text style={styles.title}>30 Minutes or Less</Text>
+          <Text style={styles.subtitle}>Quick meals for busy days</Text>
+        </View>
+      </View>
+
+      {loading ? (
+        <View style={styles.empty}>
+          <ActivityIndicator size="large" color="#b91c1c" />
+        </View>
+      ) : recipes.length === 0 ? (
+        <View style={styles.empty}>
+          <Ionicons name="time-outline" size={48} color="#d1d5db" />
+          <Text style={styles.emptyText}>No recipes yet</Text>
+        </View>
+      ) : (
+        recipes.map((r) => <RecipeCard key={r.id} recipe={r} />)
+      )}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  headerImage: {
-    color: '#808080',
-    bottom: -90,
-    left: -35,
-    position: 'absolute',
-  },
-  titleContainer: {
-    flexDirection: 'row',
-    gap: 8,
-  },
+  container: { flex: 1, backgroundColor: "#fff" },
+  content: { padding: 16, paddingTop: 60, paddingBottom: 48 },
+  header: { flexDirection: "row", alignItems: "center", gap: 16, marginBottom: 24 },
+  iconBox: { padding: 16, borderRadius: 16 },
+  title: { fontSize: 28, fontWeight: "800", color: "#7f1d1d" },
+  subtitle: { fontSize: 15, color: "#9ca3af", marginTop: 2 },
+  empty: { alignItems: "center", paddingTop: 80, gap: 12 },
+  emptyText: { fontSize: 16, color: "#9ca3af" },
 });
