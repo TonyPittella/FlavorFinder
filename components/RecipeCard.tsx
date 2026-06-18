@@ -11,8 +11,14 @@ export type Recipe = {
   prepTime?: string;
   servings?: number;
   difficulty?: string;
-  image?: string;             // legacy field, still respected if present
-  unsplash_photo_id?: string; // preferred — hook uses this first
+  image?: string;      // legacy direct URL, still respected if present
+  image_url?: string;  // DB-stored URL from Unsplash (preferred)
+};
+
+type RecipeCardProps = {
+  recipe: Recipe;
+  onSave?: () => void;
+  isSaved?: boolean;
 };
 
 // ─── Skeleton shimmer ─────────────────────────────────────────────────────────
@@ -38,20 +44,16 @@ function ImageSkeleton() {
 
 // ─── Card ─────────────────────────────────────────────────────────────────────
 
-export function RecipeCard({ recipe }: { recipe: Recipe }) {
+export function RecipeCard({ recipe, onSave, isSaved }: RecipeCardProps) {
   const router = useRouter();
 
-  // If recipe.image (legacy URL) is already set, skip the hook entirely
   const { imageUrl, loading } = useRecipeImage(
     recipe.id,
     recipe.title,
-    recipe.unsplash_photo_id ?? null
+    recipe.image_url ?? null
   );
 
   const resolvedUri = recipe.image || imageUrl;
-
-//remove me
-  console.log("[card]", recipe.id, "image:", recipe.image, "unsplash_photo_id:", recipe.unsplash_photo_id, "imageUrl:", imageUrl, "loading:", loading);
 
   const difficultyColor = (d?: string) => {
     if (!d) return "#9ca3af";
@@ -88,7 +90,22 @@ export function RecipeCard({ recipe }: { recipe: Recipe }) {
 
       {/* Content */}
       <View style={styles.content}>
-        <Text style={styles.title} numberOfLines={2}>{recipe.title}</Text>
+        <View style={styles.titleRow}>
+          <Text style={[styles.title, { flex: 1 }]} numberOfLines={2}>{recipe.title}</Text>
+          {onSave && (
+            <TouchableOpacity
+              onPress={(e) => { e.stopPropagation(); onSave(); }}
+              style={styles.saveBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons
+                name={isSaved ? "bookmark" : "bookmark-outline"}
+                size={20}
+                color={isSaved ? "#b91c1c" : "#9ca3af"}
+              />
+            </TouchableOpacity>
+          )}
+        </View>
 
         <View style={styles.meta}>
           {recipe.cuisine_type && (
@@ -152,11 +169,19 @@ const styles = StyleSheet.create({
   content: {
     padding: 14,
   },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 8,
+  },
+  saveBtn: {
+    paddingLeft: 8,
+    paddingTop: 2,
+  },
   title: {
     fontSize: 16,
     fontWeight: "700",
     color: "#1f2937",
-    marginBottom: 8,
     lineHeight: 22,
   },
   meta: {
