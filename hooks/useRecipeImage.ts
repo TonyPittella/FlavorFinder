@@ -8,10 +8,6 @@ const FALLBACK_URL =
 // Session-level cache: recipeId → image URL
 const imageCache = new Map<string, string>();
 
-function buildUrl(photoId: string): string {
-  return `https://images.unsplash.com/photo-${photoId}?w=800&q=80`;
-}
-
 function stripNoise(title: string): string {
   return title
     .replace(
@@ -22,7 +18,7 @@ function stripNoise(title: string): string {
     .trim();
 }
 
-async function fetchAndSavePhotoId(recipeId: string, title: string): Promise<string> {
+async function fetchAndSaveImageUrl(recipeId: string, title: string): Promise<string> {
   try {
     const query = encodeURIComponent(`${stripNoise(title)} food`);
     const res = await fetch(
@@ -36,16 +32,16 @@ async function fetchAndSavePhotoId(recipeId: string, title: string): Promise<str
     }
 
     const data = await res.json();
-    const photoId: string | undefined = data.results?.[0]?.id;
+    const photo = data.results?.[0];
+    if (!photo) return FALLBACK_URL;
 
-    if (!photoId) return FALLBACK_URL;
-
-    const url = buildUrl(photoId);
+    // Use the full URL from the API response — constructing from photo ID doesn't work for modern IDs
+    const url: string = photo.urls?.small ?? FALLBACK_URL;
 
     // Save to DB in background
     supabase
       .from("public_recipes")
-      .update({ unsplash_photo_id: photoId })
+      .update({ image_url: url })
       .eq("id", recipeId)
       .then(({ error }) => {
         if (error) console.warn("[useRecipeImage] DB save failed:", error.message);
@@ -59,27 +55,16 @@ async function fetchAndSavePhotoId(recipeId: string, title: string): Promise<str
 }
 
 // In-flight dedup so 50 cards don't fire 50 requests for the same recipe
-
 const inFlight = new Map<string, Promise<string>>();
 
-function resolveImage(
-  recipeId: string,
-  title: string,
-  existingPhotoId?: string | null
-): Promise<string> {
+function resolveImage(recipeId: string, title: string): Promise<string> {
   const cached = imageCache.get(recipeId);
   if (cached) return Promise.resolve(cached);
-
-  if (existingPhotoId) {
-    const url = buildUrl(existingPhotoId);
-    imageCache.set(recipeId, url);
-    return Promise.resolve(url);
-  }
 
   const existing = inFlight.get(recipeId);
   if (existing) return existing;
 
-  const promise = fetchAndSavePhotoId(recipeId, title).then((url) => {
+  const promise = fetchAndSaveImageUrl(recipeId, title).then((url) => {
     imageCache.set(recipeId, url);
     inFlight.delete(recipeId);
     return url;
@@ -89,20 +74,14 @@ function resolveImage(
   return promise;
 }
 
-
 export function useRecipeImage(
   recipeId: string,
   title: string,
-  existingPhotoId?: string | null
+  existingImageUrl?: string | null
 ): { imageUrl: string; loading: boolean } {
-
-  
-
   const getInitial = (): string => {
-    const cached = imageCache.get(recipeId);
-    if (cached) return cached;
-    if (existingPhotoId) return buildUrl(existingPhotoId);
-    return "";
+    if (existingImageUrl) return existingImageUrl;
+    return imageCache.get(recipeId) ?? "";
   };
 
   const initial = getInitial();
@@ -110,13 +89,18 @@ export function useRecipeImage(
   const [loading, setLoading] = useState<boolean>(!initial);
 
   useEffect(() => {
+    if (existingImageUrl) {
+      setImageUrl(existingImageUrl);
+      setLoading(false);
+      imageCache.set(recipeId, existingImageUrl);
+      return;
+    }
     if (imageUrl) return;
-    resolveImage(recipeId, title, existingPhotoId).then((url) => {
+    resolveImage(recipeId, title).then((url) => {
       setImageUrl(url);
       setLoading(false);
     });
-
-  }, [recipeId]);
+  }, [recipeId, existingImageUrl]);
 
   return {
     imageUrl: imageUrl || FALLBACK_URL,

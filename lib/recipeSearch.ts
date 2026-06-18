@@ -86,7 +86,7 @@ export async function getRecipesByIds(ids: string[]) {
 
   const { data, error } = await supabase
     .from('public_recipes')
-    .select('id, title, cuisine_type, prep_time, instructions, image_url')
+    .select('id, title, cuisine_type, prep_time, servings, difficulty, instructions, image_url')
     .in('id', ids);
 
   if (error) {
@@ -95,4 +95,31 @@ export async function getRecipesByIds(ids: string[]) {
   }
 
   return data ?? [];
+}
+
+export async function searchRecipesByTitle(query: string, limit = 10) {
+  const { data, error } = await supabase
+    .from('public_recipes')
+    .select('id, title, cuisine_type, prep_time, servings, difficulty, image_url')
+    .or(`title.ilike.%${query}%,cuisine_type.ilike.%${query}%`)
+    .order('data_quality_score', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    console.error('searchRecipesByTitle error:', error);
+    return [];
+  }
+
+  return data ?? [];
+}
+
+// Tries title match first; falls back to vector search if no title hits.
+export async function hybridSearch(query: string, limit = 5) {
+  const titleResults = await searchRecipesByTitle(query, limit);
+  if (titleResults.length > 0) return titleResults.slice(0, limit);
+
+  const vectorMatches = await searchRecipesByQuery(query, limit);
+  if (!vectorMatches.length) return [];
+
+  return getRecipesByIds(vectorMatches.map((m) => m.id));
 }

@@ -13,7 +13,7 @@ export default function QuickRecipes() {
     async function fetchQuickRecipes() {
       const { data, error } = await supabase
         .from("public_recipes")
-        .select("id, title, cuisine_type, difficulty, prep_time, servings, unsplash_photo_id")
+        .select("id, title, cuisine_type, difficulty, prep_time, servings, image_url")
         .lte("prep_time", 30)
         .order("data_quality_score", { ascending: false })
         .limit(50);
@@ -29,13 +29,12 @@ export default function QuickRecipes() {
             difficulty: r.difficulty,
             prepTime: r.prep_time ? `${r.prep_time} min` : undefined,
             servings: r.servings,
-            unsplash_photo_id: r.unsplash_photo_id,
+            image_url: r.image_url ?? undefined,
           }))
         );
       }
 
       setLoading(false);
-      console.log("[quick] count:", data?.length, "error:", error, "sample:", data?.[0]);
     }
 
     fetchQuickRecipes();

@@ -1,87 +1,148 @@
 import {
   ScrollView, View, Text, Pressable, ImageBackground,
-  StyleSheet, Modal, FlatList
+  StyleSheet, Modal, ActivityIndicator,
 } from "react-native";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { supabase } from "@/lib/supabase";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
 
 interface Ingredient {
   id: string;
   name: string;
   amount: string;
   checked: boolean;
-  alternatives?: string[];
 }
 
 interface RecipeStep {
   id: string;
   number: number;
   instruction: string;
-  detailedInstruction: string;
-  tips?: string;
 }
 
-const mockRecipe = {
-  id: "1",
-  title: "Creamy Garlic Parmesan Chicken Pasta",
-  image: "https://images.unsplash.com/photo-1676300185004-c31cf62d3bc8?w=1200",
-  description: "A rich and indulgent pasta dish featuring tender chicken breast in a velvety garlic parmesan cream sauce. Perfect for a comforting weeknight dinner.",
-  prepTime: "10 min",
-  cookTime: "20 min",
-  servings: 4,
-  difficulty: "Medium",
-};
+interface RecipeData {
+  id: string;
+  title: string;
+  image_url?: string;
+  cuisine_type?: string;
+  prep_time?: number;
+  cook_time?: number;
+  servings?: number;
+  difficulty?: string;
+  description?: string;
+  instructions?: string | string[];
+  ingredients?: string[] | string;
+}
 
-const mockIngredients: Ingredient[] = [
-  { id: "1", name: "Olive Oil", amount: "2 tbsp", checked: false, alternatives: ["Avocado Oil", "Butter"] },
-  { id: "2", name: "Garlic", amount: "3 cloves", checked: false, alternatives: ["Garlic Powder (1 tsp)"] },
-  { id: "3", name: "Chicken Breast", amount: "1 lb", checked: false, alternatives: ["Tofu", "Chickpeas"] },
-  { id: "4", name: "Heavy Cream", amount: "1 cup", checked: false, alternatives: ["Coconut Cream"] },
-  { id: "5", name: "Parmesan Cheese", amount: "1/2 cup", checked: false, alternatives: ["Nutritional Yeast"] },
-  { id: "6", name: "Pasta", amount: "12 oz", checked: false, alternatives: ["Gluten-Free Pasta", "Zucchini Noodles"] },
-];
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 
-const mockSteps: RecipeStep[] = [
-  { id: "1", number: 1, instruction: "Cook pasta according to package directions", detailedInstruction: "Fill a large pot with water and add salt. Bring to a boil. Add pasta and cook, stirring occasionally. Reserve 1 cup pasta water before draining.", tips: "Salt the water well — it should taste like the sea!" },
-  { id: "2", number: 2, instruction: "Sauté garlic in olive oil", detailedInstruction: "Heat olive oil in a large skillet over medium heat. Add minced garlic and stir for 30-60 seconds until fragrant.", tips: "Watch carefully! Garlic burns quickly." },
-  { id: "3", number: 3, instruction: "Cook chicken until golden", detailedInstruction: "Season chicken with salt and pepper. Cook 6-7 min per side until internal temp reaches 165°F.", tips: "Don't move the chicken too much — let it develop a golden crust." },
-  { id: "4", number: 4, instruction: "Add cream and simmer", detailedInstruction: "Remove chicken. Pour cream into the same skillet, scraping browned bits. Simmer 3-4 min until slightly thickened.", tips: "Don't let the cream boil rapidly — it can separate." },
-  { id: "5", number: 5, instruction: "Stir in parmesan until melted", detailedInstruction: "Reduce heat to low. Add parmesan gradually, stirring constantly until smooth.", tips: "Fresh grated parmesan melts better than pre-shredded." },
-  { id: "6", number: 6, instruction: "Combine pasta with sauce and serve", detailedInstruction: "Add drained pasta to cream sauce and toss. Slice chicken and place on top.", tips: "Add reserved pasta water if sauce is too thick." },
-];
+function parseIngredients(raw: string[] | string | null | undefined): Ingredient[] {
+  if (!raw) return [];
+  const list: string[] = Array.isArray(raw)
+    ? raw
+    : raw.split(/\n|,/).map((s) => s.trim()).filter(Boolean);
+  return list.map((item, i) => ({ id: String(i), name: item, amount: "", checked: false }));
+}
 
-export default function Recipe() {
-  const { id } = useLocalSearchParams();
+function parseSteps(instructions: string | string[] | null | undefined): RecipeStep[] {
+  if (!instructions) return [];
+  const list: string[] = Array.isArray(instructions)
+    ? instructions.map((s) => String(s).trim()).filter(Boolean)
+    : instructions
+        .split(/\n+|\r\n+/)
+        .map((s) => s.replace(/^(\d+[\.\)]|Step\s*\d+[\.\)]?)\s*/i, "").trim())
+        .filter(Boolean);
+  return list.map((instruction, i) => ({ id: String(i), number: i + 1, instruction }));
+}
+
+// ─── Component ───────────────────────────────────────────────────────────────
+
+export default function RecipeDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const [isFavorited, setIsFavorited] = useState(false);
-  const [ingredients, setIngredients] = useState(mockIngredients);
+
+  const [recipe, setRecipe] = useState<RecipeData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [steps, setSteps] = useState<RecipeStep[]>([]);
   const [selectedStep, setSelectedStep] = useState<RecipeStep | null>(null);
-  const [showAlternatives, setShowAlternatives] = useState<string | null>(null);
+  const [isFavorited, setIsFavorited] = useState(false);
+
+  useEffect(() => {
+    async function load() {
+      const { data, error } = await supabase
+        .from("public_recipes")
+        .select("*")
+        .eq("id", id)
+        .single();
+
+      if (error) {
+        console.error("[RecipeDetail] fetch error:", error.message);
+      } else if (data) {
+        setRecipe(data as RecipeData);
+        setIngredients(parseIngredients((data as any).ingredients));
+        setSteps(parseSteps((data as any).instructions));
+      }
+      setLoading(false);
+    }
+    if (id) load();
+  }, [id]);
 
   const toggleIngredient = (ingId: string) =>
-    setIngredients(ingredients.map((i) => (i.id === ingId ? { ...i, checked: !i.checked } : i)));
+    setIngredients((prev) =>
+      prev.map((i) => (i.id === ingId ? { ...i, checked: !i.checked } : i))
+    );
 
   const diffColor =
-    mockRecipe.difficulty === "Easy" ? "#16a34a" :
-    mockRecipe.difficulty === "Medium" ? "#d97706" : "#dc2626";
+    recipe?.difficulty?.toLowerCase() === "easy" ? "#16a34a" :
+    recipe?.difficulty?.toLowerCase() === "medium" ? "#d97706" : "#dc2626";
+
+  // ─── Loading ───────────────────────────────────────────────────────────────
+
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#b91c1c" />
+      </View>
+    );
+  }
+
+  if (!recipe) {
+    return (
+      <View style={styles.loadingContainer}>
+        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+          <Ionicons name="arrow-back" size={22} color="#374151" />
+        </Pressable>
+        <Text style={{ color: "#6b7280", fontSize: 16 }}>Recipe not found.</Text>
+      </View>
+    );
+  }
+
+  // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
     <View style={styles.container}>
-      {/* Back Button */}
       <Pressable onPress={() => router.back()} style={styles.backBtn}>
         <Ionicons name="arrow-back" size={22} color="#374151" />
       </Pressable>
 
       <ScrollView>
         {/* Hero */}
-        <ImageBackground source={{ uri: mockRecipe.image }} style={styles.hero}>
+        <ImageBackground
+          source={
+            recipe.image_url
+              ? { uri: recipe.image_url }
+              : require("@/assets/images/react-logo.png")
+          }
+          style={styles.hero}
+        >
           <LinearGradient
-            colors={["transparent", "rgba(0,0,0,0.7)"]}
+            colors={["transparent", "rgba(0,0,0,0.75)"]}
             style={StyleSheet.absoluteFillObject}
           />
-          {/* Favorite */}
           <Pressable onPress={() => setIsFavorited(!isFavorited)} style={styles.favoriteBtn}>
             <Ionicons
               name={isFavorited ? "heart" : "heart-outline"}
@@ -90,98 +151,122 @@ export default function Recipe() {
             />
           </Pressable>
 
-          {/* Title & Meta */}
           <View style={styles.heroContent}>
-            <Text style={styles.heroTitle}>{mockRecipe.title}</Text>
+            <Text style={styles.heroTitle}>{recipe.title}</Text>
             <View style={styles.metaRow}>
-              {[
-                { icon: "time-outline", label: `Prep: ${mockRecipe.prepTime}` },
-                { icon: "restaurant-outline", label: `Cook: ${mockRecipe.cookTime}` },
-                { icon: "people-outline", label: `${mockRecipe.servings} Servings` },
-              ].map((m) => (
-                <View key={m.label} style={styles.metaBadge}>
-                  <Ionicons name={m.icon as any} size={14} color="white" />
-                  <Text style={styles.metaText}>{m.label}</Text>
+              {recipe.prep_time && (
+                <View style={styles.metaBadge}>
+                  <Ionicons name="time-outline" size={14} color="white" />
+                  <Text style={styles.metaText}>Prep: {recipe.prep_time} min</Text>
                 </View>
-              ))}
+              )}
+              {recipe.cook_time && (
+                <View style={styles.metaBadge}>
+                  <Ionicons name="restaurant-outline" size={14} color="white" />
+                  <Text style={styles.metaText}>Cook: {recipe.cook_time} min</Text>
+                </View>
+              )}
+              {recipe.servings && (
+                <View style={styles.metaBadge}>
+                  <Ionicons name="people-outline" size={14} color="white" />
+                  <Text style={styles.metaText}>{recipe.servings} Servings</Text>
+                </View>
+              )}
             </View>
           </View>
 
-          {/* Difficulty Badge */}
-          <View style={[styles.diffBadge, { backgroundColor: diffColor + "dd" }]}>
-            <Text style={styles.diffText}>{mockRecipe.difficulty}</Text>
-          </View>
+          {recipe.difficulty && (
+            <View style={[styles.diffBadge, { backgroundColor: diffColor + "dd" }]}>
+              <Text style={styles.diffText}>{recipe.difficulty}</Text>
+            </View>
+          )}
         </ImageBackground>
 
         <View style={styles.body}>
-          {/* Description */}
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>About This Recipe</Text>
-            <Text style={styles.description}>{mockRecipe.description}</Text>
-          </View>
+          {/* Description / cuisine */}
+          {(recipe.description || recipe.cuisine_type) && (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>About This Recipe</Text>
+              {recipe.cuisine_type && (
+                <Text style={styles.cuisineTag}>{recipe.cuisine_type}</Text>
+              )}
+              {recipe.description && recipe.description.trim().split(/\s+/).length > 3 && (
+                <Text style={styles.description}>{recipe.description}</Text>
+              )}
+            </View>
+          )}
 
           {/* Ingredients */}
-          <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <Text style={styles.sectionTitle}>Ingredients</Text>
-              <Text style={styles.checked}>
-                {ingredients.filter((i) => i.checked).length}/{ingredients.length} checked
-              </Text>
-            </View>
-            {ingredients.map((ing) => (
-              <View key={ing.id}>
-                <View style={styles.ingredientRow}>
-                  <Pressable
-                    onPress={() => toggleIngredient(ing.id)}
-                    style={[styles.checkbox, ing.checked && styles.checkboxChecked]}
-                  >
-                    {ing.checked && <Ionicons name="checkmark" size={14} color="white" />}
-                  </Pressable>
-                  <Text style={[styles.ingText, ing.checked && styles.ingTextChecked]}>
-                    <Text style={{ fontWeight: "700" }}>{ing.amount}</Text> {ing.name}
-                  </Text>
-                  {ing.alternatives && (
-                    <Pressable onPress={() => setShowAlternatives(showAlternatives === ing.id ? null : ing.id)}>
-                      <Text style={styles.altBtn}>Alt</Text>
-                    </Pressable>
-                  )}
-                </View>
-                {showAlternatives === ing.id && ing.alternatives && (
-                  <View style={styles.altBox}>
-                    <Text style={styles.altTitle}>Alternatives:</Text>
-                    {ing.alternatives.map((a, i) => (
-                      <Text key={i} style={styles.altItem}>• {a}</Text>
-                    ))}
-                  </View>
-                )}
+          {ingredients.length > 0 && (
+            <View style={styles.card}>
+              <View style={styles.cardHeader}>
+                <Text style={styles.sectionTitle}>Ingredients</Text>
+                <Text style={styles.checked}>
+                  {ingredients.filter((i) => i.checked).length}/{ingredients.length} checked
+                </Text>
               </View>
-            ))}
-          </View>
+              {ingredients.map((ing) => (
+                <Pressable
+                  key={ing.id}
+                  onPress={() => toggleIngredient(ing.id)}
+                  style={styles.ingredientRow}
+                >
+                  <View style={[styles.checkbox, ing.checked && styles.checkboxChecked]}>
+                    {ing.checked && <Ionicons name="checkmark" size={14} color="white" />}
+                  </View>
+                  <Text style={[styles.ingText, ing.checked && styles.ingTextChecked]}>
+                    {ing.amount ? <Text style={{ fontWeight: "700" }}>{ing.amount} </Text> : null}
+                    {ing.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
 
           {/* Steps */}
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Instructions</Text>
-            {mockSteps.map((step) => (
-              <Pressable key={step.id} onPress={() => setSelectedStep(step)} style={styles.stepRow}>
-                <LinearGradient
-                  colors={["#7f1d1d", "#eab308"]}
-                  style={styles.stepNumber}
+          {steps.length > 0 && (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Instructions</Text>
+              {steps.map((step) => (
+                <Pressable
+                  key={step.id}
+                  onPress={() => setSelectedStep(step)}
+                  style={styles.stepRow}
                 >
-                  <Text style={styles.stepNumberText}>{step.number}</Text>
-                </LinearGradient>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.stepInstruction}>{step.instruction}</Text>
-                  <Text style={styles.stepHint}>
-                    <Ionicons name="information-circle-outline" size={12} color="#dc2626" /> Tap for details
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
-          </View>
+                  <LinearGradient
+                    colors={["#7f1d1d", "#eab308"]}
+                    style={styles.stepNumber}
+                  >
+                    <Text style={styles.stepNumberText}>{step.number}</Text>
+                  </LinearGradient>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.stepInstruction} numberOfLines={2}>
+                      {step.instruction}
+                    </Text>
+                    <Text style={styles.stepHint}>
+                      <Ionicons name="information-circle-outline" size={12} color="#dc2626" /> Tap for full step
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          )}
+
+          {/* Fallback if no structured data */}
+          {ingredients.length === 0 && steps.length === 0 && recipe.instructions && (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Instructions</Text>
+              <Text style={styles.description}>
+                {Array.isArray(recipe.instructions)
+                  ? recipe.instructions.join("\n\n")
+                  : recipe.instructions}
+              </Text>
+            </View>
+          )}
         </View>
       </ScrollView>
 
-      {/* Step Modal */}
+      {/* Step detail modal */}
       <Modal visible={!!selectedStep} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
@@ -201,23 +286,7 @@ export default function Recipe() {
             </LinearGradient>
 
             <ScrollView style={styles.modalBody}>
-              <Text style={styles.modalSectionLabel}>Quick Summary</Text>
-              <View style={styles.modalSummaryBox}>
-                <Text style={styles.modalSummaryText}>{selectedStep?.instruction}</Text>
-              </View>
-
-              <Text style={styles.modalSectionLabel}>Detailed Instructions</Text>
-              <Text style={styles.modalDetailText}>{selectedStep?.detailedInstruction}</Text>
-
-              {selectedStep?.tips && (
-                <View style={styles.tipsBox}>
-                  <Text style={styles.tipsTitle}>
-                    <Ionicons name="information-circle-outline" size={16} color="#d97706" /> Pro Tips
-                  </Text>
-                  <Text style={styles.tipsText}>{selectedStep.tips}</Text>
-                </View>
-              )}
-
+              <Text style={styles.modalDetailText}>{selectedStep?.instruction}</Text>
               <Pressable onPress={() => setSelectedStep(null)} style={styles.gotItWrap}>
                 <LinearGradient
                   colors={["#7f1d1d", "#eab308"]}
@@ -236,13 +305,16 @@ export default function Recipe() {
   );
 }
 
+// ─── Styles ──────────────────────────────────────────────────────────────────
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#fef9f0" },
+  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#fef9f0" },
   backBtn: { position: "absolute", top: 52, left: 16, zIndex: 40, backgroundColor: "white", borderRadius: 24, padding: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 6, elevation: 4 },
-  hero: { height: 340, justifyContent: "flex-end" },
+  hero: { height: 320, justifyContent: "flex-end" },
   favoriteBtn: { position: "absolute", top: 52, right: 16, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 24, padding: 10 },
   heroContent: { padding: 20 },
-  heroTitle: { color: "white", fontSize: 26, fontWeight: "800", marginBottom: 12, textShadowColor: "rgba(0,0,0,0.4)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
+  heroTitle: { color: "white", fontSize: 24, fontWeight: "800", marginBottom: 10, textShadowColor: "rgba(0,0,0,0.4)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   metaRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   metaBadge: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.2)", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 },
   metaText: { color: "white", fontSize: 13, fontWeight: "600" },
@@ -252,6 +324,7 @@ const styles = StyleSheet.create({
   card: { backgroundColor: "white", borderRadius: 16, padding: 20, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 3 },
   cardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
   sectionTitle: { fontSize: 20, fontWeight: "800", color: "#111827", marginBottom: 12 },
+  cuisineTag: { color: "#b91c1c", fontWeight: "600", fontSize: 13, marginBottom: 8, textTransform: "capitalize" },
   description: { fontSize: 15, color: "#374151", lineHeight: 24 },
   checked: { fontSize: 13, color: "#9ca3af" },
   ingredientRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" },
@@ -259,29 +332,19 @@ const styles = StyleSheet.create({
   checkboxChecked: { backgroundColor: "#16a34a", borderColor: "#16a34a" },
   ingText: { flex: 1, fontSize: 15, color: "#111827" },
   ingTextChecked: { color: "#9ca3af", textDecorationLine: "line-through" },
-  altBtn: { color: "#dc2626", fontWeight: "700", fontSize: 13 },
-  altBox: { marginLeft: 36, marginBottom: 8, backgroundColor: "#fefce8", borderRadius: 10, padding: 12, borderWidth: 1, borderColor: "#fde68a" },
-  altTitle: { fontWeight: "700", color: "#111827", marginBottom: 4 },
-  altItem: { fontSize: 13, color: "#374151", lineHeight: 22 },
   stepRow: { flexDirection: "row", gap: 14, padding: 14, borderRadius: 14, borderWidth: 2, borderColor: "#e5e7eb", marginBottom: 10 },
   stepNumber: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   stepNumberText: { color: "white", fontWeight: "800", fontSize: 16 },
   stepInstruction: { fontSize: 15, fontWeight: "500", color: "#111827", marginBottom: 4 },
   stepHint: { fontSize: 12, color: "#dc2626" },
   modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
-  modalContent: { backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: "85%", overflow: "hidden" },
+  modalContent: { backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: "80%", overflow: "hidden" },
   modalHeader: { flexDirection: "row", alignItems: "center", gap: 16, padding: 20 },
   modalStepNum: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center" },
   modalStepNumText: { color: "white", fontWeight: "800", fontSize: 18 },
   modalHeaderTitle: { flex: 1, color: "white", fontSize: 20, fontWeight: "700" },
   modalBody: { padding: 20 },
-  modalSectionLabel: { fontSize: 16, fontWeight: "700", color: "#111827", marginBottom: 8, marginTop: 8 },
-  modalSummaryBox: { backgroundColor: "#f3f4f6", borderRadius: 12, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: "#e5e7eb" },
-  modalSummaryText: { fontSize: 15, color: "#374151" },
-  modalDetailText: { fontSize: 15, color: "#374151", lineHeight: 24, marginBottom: 16 },
-  tipsBox: { backgroundColor: "#fefce8", borderRadius: 12, padding: 14, borderWidth: 1, borderColor: "#fde68a", marginBottom: 16 },
-  tipsTitle: { fontSize: 15, fontWeight: "700", color: "#111827", marginBottom: 8 },
-  tipsText: { fontSize: 14, color: "#374151", lineHeight: 22 },
+  modalDetailText: { fontSize: 16, color: "#374151", lineHeight: 26, marginBottom: 24 },
   gotItWrap: { borderRadius: 14, overflow: "hidden", marginBottom: 32 },
   gotItBtn: { paddingVertical: 14, alignItems: "center" },
   gotItText: { color: "white", fontWeight: "700", fontSize: 16 },
