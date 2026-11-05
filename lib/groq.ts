@@ -29,6 +29,8 @@ export type AIRecipeResponse = {
     adaptedIngredients: string[];
   };
   intent: 'search' | 'modify' | 'fridge' | 'mood' | 'chat';
+  searchQuery?: string;
+  recipeTitle?: string;
 };
 
 const SYSTEM_PROMPT = `You are FlavorFinder's AI chef assistant. You help users figure out what to cook based on:
@@ -53,6 +55,8 @@ Intent values:
 - "modify" = user wants to change an existing recipe
 - "chat" = general conversation, no recipe search needed
 
+For "modify", also include "recipeTitle" with the exact title of the recipe the user wants changed (from the recipe matches shown earlier).
+
 Keep responses warm, casual, and encouraging — like a knowledgeable friend in the kitchen.`;
 
 export async function chatWithChef(
@@ -72,7 +76,7 @@ export async function chatWithChef(
 
     contextMessages.push({
       role: 'user',
-      content: `[SYSTEM CONTEXT: Here are the top recipe matches found:\n${recipeContext}\nReference these in your response naturally.]`,
+      content: `[SYSTEM CONTEXT: Here are the top recipe matches found:\n${recipeContext}\nReference these in your response naturally. Only recommend recipes from this list.]`,
     });
   }
 
@@ -127,6 +131,8 @@ function parseGroqResponse(
       message: conversationalMessage,
       recipeIds: matches.map((m) => m.id),
       intent: parsed.intent ?? 'search',
+      searchQuery: parsed.searchQuery,
+      recipeTitle: parsed.recipeTitle,
     };
   } catch {
     return {

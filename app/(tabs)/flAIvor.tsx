@@ -18,8 +18,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChatBubble } from '@/components/ChatBubble';
 import { RecipeCard, Recipe } from '@/components/RecipeCard';
-import { chatWithChef, generateModifiedRecipe, ChatMessage } from '@/lib/groq';
-import { hybridSearch } from '@/lib/recipeSearch';
+import { chatWithChef, generateModifiedRecipe, ChatMessage, RecipeMatch } from '@/lib/groq';
+import { hybridSearch, getFullRecipe } from '@/lib/recipeSearch';
 import { saveUserRecipe } from '@/lib/userRecipes';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -27,7 +27,23 @@ import { saveUserRecipe } from '@/lib/userRecipes';
 type MessageItem =
   | { type: 'bubble'; id: string; role: 'user' | 'assistant'; content: string; isLoading?: boolean }
   | { type: 'recipes'; id: string; recipes: Recipe[] }
-  | { type: 'modify_action'; id: string; baseRecipeId: string; baseRecipeTitle: string };
+  | { type: 'modify_action'; id: string; baseRecipeId: string; baseRecipeTitle: string }
+  | {
+      type: 'modified_recipe';
+      id: string;
+      baseRecipeId: string;
+      title: string;
+      modifications: string;
+      adaptedIngredients: string[];
+      adaptedInstructions: string;
+    };
+
+// public_recipes.ingredients can be an array or a newline/comma-separated string
+function toIngredientList(raw: unknown): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.map((s) => String(s).trim()).filter(Boolean);
+  return String(raw).split(/\n|,/).map((s) => s.trim()).filter(Boolean);
+}
 
 // ─── Suggestion chips ────────────────────────────────────────────────────────
 
@@ -47,6 +63,8 @@ export default function ChatScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [conversationHistory, setConversationHistory] = useState<ChatMessage[]>([]);
   const [savedRecipes, setSavedRecipes] = useState<Set<string>>(new Set());
+  // Recipes shown in the last search — lets follow-ups like "make that vegan" find their base recipe
+  const [lastMatches, setLastMatches] = useState<RecipeMatch[]>([]);
   const flatListRef = useRef<FlatList>(null);
 
   const scrollToBottom = useCallback(() => {
@@ -76,13 +94,78 @@ export default function ChatScreen() {
         { role: 'user', content: userText },
       ];
 
-      // Step 1: get intent from Groq
-      const aiResponse = await chatWithChef(newHistory);
+      // Step 1: get intent + distilled search query from Groq.
+      // Previously shown recipes are passed so it can resolve "that one" for modify requests.
+      const aiResponse = await chatWithChef(newHistory, lastMatches);
+
+      // Modify: fetch the full base recipe and have the LLM adapt it
+      if (aiResponse.intent === 'modify' && lastMatches.length > 0) {
+        const wanted = aiResponse.recipeTitle?.toLowerCase().trim();
+        const base =
+          (wanted && lastMatches.find((m) => m.title.toLowerCase() === wanted)) ||
+          (wanted && lastMatches.find((m) => m.title.toLowerCase().includes(wanted) || wanted.includes(m.title.toLowerCase()))) ||
+          lastMatches[0];
+
+        const full = await getFullRecipe(base.id);
+        if (!full) throw new Error(`Couldn't load "${base.title}" to modify it.`);
+
+        const modified = await generateModifiedRecipe(
+          {
+            id: full.id,
+            title: full.title,
+            instructions: Array.isArray(full.instructions) ? full.instructions.join('\n') : full.instructions ?? '',
+            ingredients: toIngredientList(full.ingredients),
+          },
+          userText
+        );
+
+        setMessages((prev) => prev.filter((m) => m.id !== loadingId));
+        addMessage({
+          type: 'bubble',
+          id: `assistant-${Date.now()}`,
+          role: 'assistant',
+          content: aiResponse.message || `Here's "${base.title}" adapted for you:`,
+        });
+        addMessage({
+          type: 'modified_recipe',
+          id: `modified-${Date.now()}`,
+          baseRecipeId: base.id,
+          title: modified.title,
+          modifications: modified.modifications,
+          adaptedIngredients: modified.adaptedIngredients ?? [],
+          adaptedInstructions: modified.adaptedInstructions ?? '',
+        });
+
+        setConversationHistory([
+          ...newHistory,
+          { role: 'assistant', content: `Modified "${base.title}" into "${modified.title}": ${modified.modifications}` },
+        ]);
+        return;
+      }
 
       let recipes: Recipe[] = [];
+      let assistantMessage = aiResponse.message;
 
       if (aiResponse.intent !== 'chat' && aiResponse.intent !== 'modify') {
-        const rows = await hybridSearch(userText, 5);
+        // Step 2: retrieve — use the LLM's distilled query, fall back to raw text
+        const rows = await hybridSearch(aiResponse.searchQuery || userText, 5);
+
+        if (rows.length > 0) {
+          const matches: RecipeMatch[] = rows.map((r: any) => ({
+            id: r.id,
+            title: r.title,
+            cuisine_type: r.cuisine_type ?? 'Unknown',
+            prep_time: r.prep_time ?? 0,
+            instructions: r.instructions ?? '',
+            similarity: r.similarity ?? 0,
+          }));
+          setLastMatches(matches);
+
+          // Step 3: augmented generation — answer grounded in the retrieved recipes
+          const grounded = await chatWithChef(newHistory, matches);
+          assistantMessage = grounded.message;
+        }
+
         recipes = rows.map((r: any) => ({
           id: r.id,
           title: r.title,
@@ -98,12 +181,12 @@ export default function ChatScreen() {
       setMessages((prev) => prev.filter((m) => m.id !== loadingId));
 
       if (recipes.length > 0) {
-        // Show a brief label then the cards
+        // Show the grounded reply (or a brief label) then the cards
         addMessage({
           type: 'bubble',
           id: `assistant-${Date.now()}`,
           role: 'assistant',
-          content: `Here are ${recipes.length} recipes for you:`,
+          content: assistantMessage || `Here are ${recipes.length} recipes for you:`,
         });
         addMessage({ type: 'recipes', id: `recipes-${Date.now()}`, recipes });
       } else {
@@ -118,7 +201,7 @@ export default function ChatScreen() {
 
       setConversationHistory([
         ...newHistory,
-        { role: 'assistant', content: aiResponse.message },
+        { role: 'assistant', content: assistantMessage },
       ]);
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== loadingId));
@@ -127,7 +210,7 @@ export default function ChatScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [isLoading, conversationHistory, addMessage]);
+  }, [isLoading, conversationHistory, lastMatches, addMessage]);
 
   const handleSaveRecipe = useCallback(async (recipe: Recipe) => {
     try {
@@ -141,6 +224,25 @@ export default function ChatScreen() {
       if (saved) {
         setSavedRecipes((prev) => new Set([...prev, recipe.id]));
         Alert.alert('Saved!', `"${recipe.title}" added to your recipes.`);
+      }
+    } catch {
+      Alert.alert('Sign in required', 'Create an account to save recipes.');
+    }
+  }, []);
+
+  // Saves the adapted version to user_recipes — the original public recipe is untouched
+  const handleSaveModified = useCallback(async (item: Extract<MessageItem, { type: 'modified_recipe' }>) => {
+    try {
+      const saved = await saveUserRecipe({
+        baseRecipeId: item.baseRecipeId,
+        title: item.title,
+        adaptedIngredients: item.adaptedIngredients,
+        adaptedInstructions: item.adaptedInstructions,
+        modificationsSummary: item.modifications,
+      });
+      if (saved) {
+        setSavedRecipes((prev) => new Set([...prev, item.id]));
+        Alert.alert('Saved!', `"${item.title}" added to your recipes.`);
       }
     } catch {
       Alert.alert('Sign in required', 'Create an account to save recipes.');
@@ -175,8 +277,31 @@ export default function ChatScreen() {
       return null;
     }
 
+    if (item.type === 'modified_recipe') {
+      const isSaved = savedRecipes.has(item.id);
+      return (
+        <View style={styles.modifiedCard}>
+          <Text style={styles.modifiedTitle}>{item.title}</Text>
+          {!!item.modifications && <Text style={styles.modifiedSummary}>{item.modifications}</Text>}
+          <Text style={styles.modifiedHeading}>Ingredients</Text>
+          {item.adaptedIngredients.map((ing, i) => (
+            <Text key={i} style={styles.modifiedBody}>• {ing}</Text>
+          ))}
+          <Text style={styles.modifiedHeading}>Instructions</Text>
+          <Text style={styles.modifiedBody}>{item.adaptedInstructions}</Text>
+          <TouchableOpacity
+            style={[styles.modifiedSaveBtn, isSaved && styles.sendBtnDisabled]}
+            onPress={() => handleSaveModified(item)}
+            disabled={isSaved}
+          >
+            <Text style={styles.modifiedSaveText}>{isSaved ? 'Saved ✓' : 'Save my version'}</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
     return null;
-  }, [savedRecipes, handleSaveRecipe]);
+  }, [savedRecipes, handleSaveRecipe, handleSaveModified]);
 
   const showEmpty = messages.length === 0;
 
@@ -344,4 +469,25 @@ const styles = StyleSheet.create({
   },
   sendBtnDisabled: { backgroundColor: '#2A2A2A' },
   sendBtnText: { color: '#0D0D0D', fontSize: 20, fontWeight: '700', marginTop: -2 },
+  modifiedCard: {
+    marginHorizontal: 12,
+    marginVertical: 8,
+    padding: 16,
+    backgroundColor: '#1A1A1A',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#2A2A2A',
+  },
+  modifiedTitle: { color: '#F0EDE8', fontSize: 18, fontWeight: '700', marginBottom: 6 },
+  modifiedSummary: { color: '#E8A020', fontSize: 13, marginBottom: 10 },
+  modifiedHeading: { color: '#F0EDE8', fontSize: 14, fontWeight: '700', marginTop: 10, marginBottom: 4 },
+  modifiedBody: { color: '#C8C4BE', fontSize: 14, lineHeight: 20 },
+  modifiedSaveBtn: {
+    marginTop: 14,
+    backgroundColor: '#E8A020',
+    borderRadius: 20,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  modifiedSaveText: { color: '#0D0D0D', fontSize: 14, fontWeight: '700' },
 });
