@@ -617,9 +617,10 @@ def load_env() -> dict:
 
 def embed_text(row) -> str:
     names = [re.sub(r"^[\d\s/.\-–½⅓¼¾⅔⅛]+", "", i).strip() for i in row["ingredients"]]
-    parts = [row["title"], row["cuisine_type"] or "", ", ".join(row["dietary_flags"]),
+    text_or_blank = lambda v: "" if is_null(v) else str(v)
+    parts = [row["title"], text_or_blank(row["cuisine_type"]), ", ".join(row["dietary_flags"]),
              ", ".join(row["keywords"][:12]), "Ingredients: " + ", ".join(names),
-             (row["description"] or "")[:300]]
+             text_or_blank(row["description"])[:300]]
     return ". ".join(p for p in parts if p)[:EMBED_MAX_CHARS]
 
 
@@ -791,6 +792,8 @@ def selftest() -> None:
     assert hard in ("Medium", "Hard"), hard
     assert derive_difficulty(["Mix.", "Bake."], 20, 4) == "Easy"
     assert derive_difficulty(["Approach the stove."], 20, 4) == "Easy"
+    assert embed_text({"title": "Soup", "cuisine_type": float("nan"), "dietary_flags": [], "keywords": [],
+                       "ingredients": ["2 carrots", "salt"], "description": None}) == "Soup. Ingredients: carrots, salt"
     assert normalize_for_dedup("Grandma's Chicken Soup!") == "grandma chicken soup"
     assert block_key("easy chicken soup") == "chicken"
     assert dish_key("easy classic chicken soup") == "chicken soup"
