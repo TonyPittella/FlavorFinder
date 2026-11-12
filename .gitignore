@@ -16,6 +16,10 @@ web-build/
 expo-env.d.ts
 
 
+# Supabase CLI
+supabase/.temp/
+supabase/.branches/
+
 # Editor
 .vscode/
 .idea/
@@ -50,3 +54,7 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Data pipeline (chunk CSVs, outputs, venv)
+pipeline/data/
+pipeline/.venv/
