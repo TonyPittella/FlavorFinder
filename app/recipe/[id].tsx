@@ -28,7 +28,7 @@ interface RecipeData {
   title: string;
   image_url?: string;
   cuisine_type?: string;
-  prep_time?: number;
+  total_time?: number;
   cook_time?: number;
   servings?: number;
   difficulty?: string;
@@ -154,10 +154,10 @@ export default function RecipeDetail() {
           <View style={styles.heroContent}>
             <Text style={styles.heroTitle}>{recipe.title}</Text>
             <View style={styles.metaRow}>
-              {recipe.prep_time && (
+              {recipe.total_time && (
                 <View style={styles.metaBadge}>
                   <Ionicons name="time-outline" size={14} color="white" />
-                  <Text style={styles.metaText}>Prep: {recipe.prep_time} min</Text>
+                  <Text style={styles.metaText}>Total: {recipe.total_time} min</Text>
                 </View>
               )}
               {recipe.cook_time && (

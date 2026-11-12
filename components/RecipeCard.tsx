@@ -8,7 +8,7 @@ export type Recipe = {
   id: string;
   title: string;
   cuisine_type?: string;
-  prepTime?: string;
+  totalTime?: string;
   servings?: number;
   difficulty?: string;
   image?: string;      // legacy direct URL, still respected if present
@@ -114,10 +114,10 @@ export function RecipeCard({ recipe, onSave, isSaved }: RecipeCardProps) {
               <Text style={styles.metaText}>{recipe.cuisine_type}</Text>
             </View>
           )}
-          {recipe.prepTime && (
+          {recipe.totalTime && (
             <View style={styles.metaItem}>
               <Ionicons name="time-outline" size={13} color="#9ca3af" />
-              <Text style={styles.metaText}>{recipe.prepTime}</Text>
+              <Text style={styles.metaText}>{recipe.totalTime}</Text>
             </View>
           )}
           {recipe.servings && (

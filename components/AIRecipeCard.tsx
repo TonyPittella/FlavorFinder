@@ -16,7 +16,7 @@ type Props = {
     id: string;
     title: string;
     cuisine_type?: string;
-    prep_time?: number;
+    total_time?: number;
     image_url?: string;
   };
   onSave?: () => void;
@@ -47,8 +47,8 @@ export function AIRecipeCard({ recipe, onSave, isSaved }: Props) {
           {recipe.cuisine_type && (
             <Text style={styles.metaText}>{recipe.cuisine_type}</Text>
           )}
-          {recipe.prep_time && (
-            <Text style={styles.metaText}>⏱ {recipe.prep_time} min</Text>
+          {recipe.total_time && (
+            <Text style={styles.metaText}>⏱ {recipe.total_time} min</Text>
           )}
         </View>
       </View>

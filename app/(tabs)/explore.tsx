@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { RecipeCard, Recipe } from "../../components/RecipeCard";
 import { supabase } from "@/lib/supabase";
 
-const RECIPE_FIELDS = "id, title, cuisine_type, difficulty, prep_time, servings, image_url";
+const RECIPE_FIELDS = "id, title, cuisine_type, difficulty, total_time, servings, image_url";
 
 function mapRow(r: any): Recipe {
   return {
@@ -12,7 +12,7 @@ function mapRow(r: any): Recipe {
     title: r.title,
     cuisine_type: r.cuisine_type ?? undefined,
     difficulty: r.difficulty ?? undefined,
-    prepTime: r.prep_time ? `${r.prep_time} min` : undefined,
+    totalTime: r.total_time ? `${r.total_time} min` : undefined,
     servings: r.servings ?? undefined,
     image_url: r.image_url ?? undefined,
   };

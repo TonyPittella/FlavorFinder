@@ -41,7 +41,7 @@ column; off by default because Food.com quantities carry no units), `--no-images
 2. Rejects rows with no title, fewer than 2 steps, fewer than 2 ingredients, over 24 h total time,
    or a non-food category.
 3. Titles: strips filler ("World's Best", "Greatest"), title-cases, then fixes `'S` to `'s` and acronyms.
-4. `prep_time` = TotalTime, else Prep + Cook, in minutes (real ISO 8601 parsing, so `PT1H30M` is 90).
+4. `total_time` = TotalTime, else Prep + Cook, in minutes (real ISO 8601 parsing, so `PT1H30M` is 90).
 5. `cuisine_type` from `Keywords` (cuisine whitelist), else `RecipeCategory`. `dietary_flags` from `Keywords`.
 6. `difficulty` Easy / Medium / Hard from technique keywords, step count, time and ingredient count.
 7. Dedup: exact title, word-order fingerprint, then fuzzy (token sort ratio >= 90) within first-word blocks.

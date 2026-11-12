@@ -155,7 +155,7 @@ export default function ChatScreen() {
             id: r.id,
             title: r.title,
             cuisine_type: r.cuisine_type ?? 'Unknown',
-            prep_time: r.prep_time ?? 0,
+            total_time: r.total_time ?? 0,
             instructions: r.instructions ?? '',
             similarity: r.similarity ?? 0,
           }));
@@ -171,7 +171,7 @@ export default function ChatScreen() {
           title: r.title,
           cuisine_type: r.cuisine_type ?? undefined,
           difficulty: r.difficulty ?? undefined,
-          prepTime: r.prep_time ? `${r.prep_time} min` : undefined,
+          totalTime: r.total_time ? `${r.total_time} min` : undefined,
           servings: r.servings ?? undefined,
           image_url: r.image_url ?? undefined,
         }));

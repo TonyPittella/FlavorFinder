@@ -9,7 +9,7 @@ function getRandomRecipe(): Recipe {
     id: "1",
     title: "Creamy Garlic Parmesan Pasta",
     image: "https://images.unsplash.com/photo-1676300185004-c31cf62d3bc8?w=600",
-    prepTime: "10 min",
+    totalTime: "10 min",
     cookTime: "20 min",
     servings: 4,
     difficulty: "medium",

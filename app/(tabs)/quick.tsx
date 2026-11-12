@@ -13,8 +13,8 @@ export default function QuickRecipes() {
     async function fetchQuickRecipes() {
       const { data, error } = await supabase
         .from("public_recipes")
-        .select("id, title, cuisine_type, difficulty, prep_time, servings, image_url")
-        .lte("prep_time", 30)
+        .select("id, title, cuisine_type, difficulty, total_time, servings, image_url")
+        .lte("total_time", 30)
         .order("data_quality_score", { ascending: false })
         .limit(50);
 
@@ -27,7 +27,7 @@ export default function QuickRecipes() {
             title: r.title,
             cuisine_type: r.cuisine_type,
             difficulty: r.difficulty,
-            prepTime: r.prep_time ? `${r.prep_time} min` : undefined,
+            totalTime: r.total_time ? `${r.total_time} min` : undefined,
             servings: r.servings,
             image_url: r.image_url ?? undefined,
           }))

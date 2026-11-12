@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import math
 import re
@@ -85,7 +86,7 @@ TRAILING_JUNK_RE = re.compile(
     re.IGNORECASE,
 )
 SMALL_WORDS = {"a", "an", "the", "and", "or", "of", "with", "in", "on", "for", "to", "from", "at", "by", "n", "&"}
-ACRONYMS = {"bbq": "BBQ", "blt": "BLT", "pb&j": "PB&J", "pb": "PB", "ww": "WW", "ii": "II", "iii": "III", "xo": "XO"}
+ACRONYMS = {"&": "&", "bbq": "BBQ", "blt": "BLT", "pb&j": "PB&J", "pb": "PB", "ww": "WW", "ii": "II", "iii": "III", "xo": "XO"}
 
 # Words that don't identify a dish; skipped when choosing a dedup block key.
 BLOCK_STOPWORDS = SMALL_WORDS | {
@@ -107,18 +108,32 @@ CUISINES = [
     "Dutch", "Belgian", "Swiss", "Austrian", "Portuguese", "Irish", "Scottish", "Welsh", "English",
     "Australian", "New Zealand", "Canadian", "Native American", "Middle Eastern", "Mediterranean",
     "African", "South African", "Asian", "European", "Pennsylvania Dutch", "Soul Food",
+    "South American", "Czech", "Finnish", "Puerto Rican", "Colombian", "Costa Rican", "Polynesian",
+    "Cantonese", "Szechuan", "Southwest Asia (middle East)",
 ]
 CUISINE_LOOKUP = {c.lower(): c for c in CUISINES}
+CUISINE_LOOKUP.update({"southwest asia (middle east)": "Middle Eastern", "cantonese": "Chinese", "szechuan": "Chinese",
+                       "southwestern u.s.": "Southwestern", "southern u.s.": "Southern"})
+
+# RecipeCategory values that are tags, not dishes. Never used as a cuisine_type fallback.
+TAG_CATEGORIES = {
+    "< 15 mins", "< 30 mins", "< 60 mins", "< 4 hours", "weeknight", "easy", "healthy", "low protein",
+    "very low carbs", "low cholesterol", "high protein", "high in...", "free of...", "kid friendly",
+    "toddler friendly", "potluck", "for large groups", "oven", "microwave", "no cook", "refrigerator",
+    "freezer", "canning", "broil/grill", "stir fry", "pressure cooker", "summer", "winter", "spring",
+    "christmas", "thanksgiving", "halloween", "hanukkah", "ramadan", "st. patrick's day", "camping",
+    "roast", "savory", "sweet", "spicy", "inexpensive", "small appliance", "bread machine", "mixer",
+    "dehydrator", "steam", "beginner cook", "lactose free", "vegan", "kosher", "high fiber", "no shell fish",
+}
 
 # Keywords -> dietary_flags. Food.com vocabulary; tune after --inspect.
 DIETARY_MAP = {
     "vegan": "Vegan", "vegetarian": "Vegetarian", "lactose free": "Dairy Free", "dairy free": "Dairy Free",
-    "egg free": "Egg Free", "gluten free": "Gluten Free", "free of...": "Allergen Free", "kosher": "Kosher",
+    "egg free": "Egg Free", "gluten free": "Gluten Free", "kosher": "Kosher",
     "halal": "Halal", "no shell fish": "Shellfish Free", "very low carbs": "Low Carb", "low carb": "Low Carb",
-    "low cholesterol": "Low Cholesterol", "low protein": "Low Protein", "high protein": "High Protein",
+    "low cholesterol": "Low Cholesterol", "high protein": "High Protein",
     "high fiber": "High Fiber", "healthy": "Healthy", "nut free": "Nut Free", "low fat": "Low Fat",
     "low sodium": "Low Sodium", "sugar free": "Sugar Free", "diabetic friendly": "Diabetic Friendly",
-    "high in...": "High In", "low in...": "Low In",
 }
 
 # Techniques that trip up new cooks. +2 each, capped at 4. Word boundaries so
@@ -137,7 +152,7 @@ HARD_TECHNIQUES = [
 HARD_RE = re.compile(r"\b(?:" + "|".join(HARD_TECHNIQUES) + r")\b", re.IGNORECASE)
 
 # Non-food categories to drop outright. Food.com has a few.
-EXCLUDE_CATEGORIES = {"household cleaner", "homeopathy/remedies", "pet food"}
+EXCLUDE_CATEGORIES = {"household cleaner", "homeopathy/remedies", "pet food", "bath/beauty"}
 
 QUALITY_WEIGHTS = {
     "has_description": 0.15, "has_image": 0.15, "has_cuisine": 0.10, "has_keywords": 0.10,
@@ -169,7 +184,7 @@ def parse_r_vector(value, keep_na: bool = False) -> list:
     """
     if is_null(value):
         return []
-    s = str(value).strip()
+    s = html.unescape(str(value)).strip()
     if s in ("", "character(0)", "NA", "NULL", "[]"):
         return []
     if s.startswith("c(") and s.endswith(")"):
@@ -227,7 +242,7 @@ def parse_minutes(value) -> int | None:
 def clean_title(raw) -> str | None:
     if is_null(raw):
         return None
-    t = re.sub(r"\s+", " ", str(raw)).strip()
+    t = re.sub(r"\s+", " ", html.unescape(str(raw))).strip()
     t = TRAILING_JUNK_RE.sub("", t).strip()
     t = FILLER_RE.sub(" ", t)
     t = re.sub(r"\s+", " ", t).strip(" -–,:!")
@@ -290,21 +305,26 @@ def derive_cuisine(keywords: list[str], category) -> str | None:
     if is_null(category):
         return None
     c = re.sub(r"\s+", " ", str(category)).strip()
-    return c.title() if c else None
+    if not c or c.lower() in TAG_CATEGORIES:
+        return None
+    return CUISINE_LOOKUP.get(c.lower(), c)
 
 
-def derive_dietary(keywords: list[str]) -> list[str]:
+def derive_dietary(keywords: list[str], category=None) -> list[str]:
     flags = []
-    for k in keywords:
+    for k in list(keywords) + ([] if is_null(category) else [str(category)]):
         f = DIETARY_MAP.get(k.strip().lower())
         if f and f not in flags:
             flags.append(f)
     return flags
 
 
-def derive_difficulty(steps: list[str], total_min: int | None, n_ingredients: int) -> str:
+def derive_difficulty(steps: list[str], total_min: int | None, n_ingredients: int,
+                      keywords: list[str] = ()) -> str:
     text = " ".join(steps)
     points = min(4, 2 * len(set(m.group(0).lower() for m in HARD_RE.finditer(text))))
+    if any(k.strip().lower() in ("beginner cook", "easy") for k in keywords):
+        points -= 1
     n = len(steps)
     points += 2 if n > 20 else (1 if n > 12 else 0)
     if total_min:
@@ -317,7 +337,7 @@ def derive_difficulty(steps: list[str], total_min: int | None, n_ingredients: in
 def clean_description(raw) -> str | None:
     if is_null(raw):
         return None
-    d = re.sub(r"\s+", " ", str(raw)).strip()
+    d = re.sub(r"\s+", " ", html.unescape(str(raw))).strip()
     if len(d.split()) < 4:
         return None
     return d[:1000]
@@ -335,13 +355,14 @@ def first_image(raw) -> str | None:
 
 
 def parse_servings(servings_raw, yield_raw) -> int | None:
-    for v in (servings_raw, yield_raw):
+    """RecipeServings when present; else the RecipeYield count, but only if it is 2+ ("1 cake" is not 1 serving)."""
+    for v, minimum in ((servings_raw, 1), (yield_raw, 2)):
         if is_null(v):
             continue
         m = re.search(r"\d+", str(v))
         if m:
             n = int(m.group(0))
-            if 1 <= n <= 50:
+            if minimum <= n <= 50:
                 return n
     return None
 
@@ -428,7 +449,8 @@ def clean(df: pd.DataFrame, source: str, with_quantities: bool) -> tuple[pd.Data
             reason = "too_few_ingredients"
         elif total and total > MAX_TOTAL_MINUTES:
             reason = "total_time_over_24h"
-        elif not is_null(category) and str(category).strip().lower() in EXCLUDE_CATEGORIES:
+        elif (not is_null(category) and str(category).strip().lower() in EXCLUDE_CATEGORIES) or any(
+                k.strip().lower() in EXCLUDE_CATEGORIES for k in parse_r_vector(rec.get("keywords_raw"))):
             reason = "excluded_category"
         if reason:
             rejected.append({"source_id": rec.get("source_id"), "title": rec.get("title"), "reason": reason})
@@ -444,12 +466,12 @@ def clean(df: pd.DataFrame, source: str, with_quantities: bool) -> tuple[pd.Data
             "cuisine_type": derive_cuisine(keywords, category),
             "category": None if is_null(category) else str(category).strip(),
             "keywords": keywords,
-            "dietary_flags": derive_dietary(keywords),
-            "prep_time": total,
+            "dietary_flags": derive_dietary(keywords, category),
+            "total_time": total,
             "servings": parse_servings(rec.get("servings_raw"), rec.get("yield_raw")),
             "description": clean_description(rec.get("description_raw")),
             "image_url": first_image(rec.get("images_raw")),
-            "difficulty": derive_difficulty(steps, total, len(ingredients)),
+            "difficulty": derive_difficulty(steps, total, len(ingredients), keywords),
             "rating": None if is_null(rating) else float(rating),
             "review_count": 0 if is_null(reviews) else int(reviews),
             "source": source,
@@ -471,7 +493,7 @@ def score(df: pd.DataFrame) -> pd.DataFrame:
         "has_cuisine": df["cuisine_type"].notna(),
         "has_keywords": df["keywords"].map(len) > 0,
         "has_servings": df["servings"].notna(),
-        "has_time": df["prep_time"].notna(),
+        "has_time": df["total_time"].notna(),
         "enough_ingredients": df["ingredients"].map(len) >= 4,
         "enough_steps": df["instructions"].map(len) >= 3,
     }
@@ -547,15 +569,15 @@ def summarize(df: pd.DataFrame) -> None:
     print("difficulty:", df["difficulty"].value_counts().to_dict())
     print("cuisine_type top 15:", df["cuisine_type"].value_counts().head(15).to_dict())
     print("dietary_flags top 10:", Counter(f for fl in df["dietary_flags"] for f in fl).most_common(10))
-    print("prep_time: null=%d, <=30=%d, 31-60=%d, >60=%d" % (
-        df["prep_time"].isna().sum(), (df["prep_time"] <= 30).sum(),
-        ((df["prep_time"] > 30) & (df["prep_time"] <= 60)).sum(), (df["prep_time"] > 60).sum()))
+    print("total_time: null=%d, <=30=%d, 31-60=%d, >60=%d" % (
+        df["total_time"].isna().sum(), (df["total_time"] <= 30).sum(),
+        ((df["total_time"] > 30) & (df["total_time"] <= 60)).sum(), (df["total_time"] > 60).sum()))
     print("servings null:", int(df["servings"].isna().sum()), "| description null:", int(df["description"].isna().sum()),
           "| image_url null:", int(df["image_url"].isna().sum()))
     print("quality score:", df["data_quality_score"].describe()[["mean", "min", "max"]].round(2).to_dict())
     print("\nsample rows:")
     for _, r in df.sample(min(5, len(df)), random_state=3).iterrows():
-        mins = "?" if pd.isna(r["prep_time"]) else int(r["prep_time"])
+        mins = "?" if pd.isna(r["total_time"]) else int(r["total_time"])
         serv = "?" if pd.isna(r["servings"]) else int(r["servings"])
         print(f"  [{r['difficulty']}] {r['title']}  ({r['cuisine_type']}, {mins} min, {serv} servings)")
         print(f"      ingredients: {r['ingredients'][:6]}{' ...' if len(r['ingredients']) > 6 else ''}")
@@ -655,7 +677,7 @@ def embed(df: pd.DataFrame, env: dict) -> pd.DataFrame:
     return df
 
 
-UPLOAD_COLUMNS = ["title", "instructions", "ingredients", "cuisine_type", "prep_time", "servings", "source",
+UPLOAD_COLUMNS = ["title", "instructions", "ingredients", "cuisine_type", "total_time", "servings", "source",
                   "embedding", "difficulty", "image_url", "description", "data_quality_score", "dietary_flags"]
 
 
@@ -668,6 +690,21 @@ def count_rows(env: dict, source: str) -> int:
         return int(cr.split("/")[-1])
     except ValueError:
         return 0
+
+
+def check_schema(env: dict) -> None:
+    """Fail early if public_recipes lacks any column the upload writes (e.g. before a rename has been run)."""
+    missing = []
+    for col in UPLOAD_COLUMNS:
+        r = requests.get(f"{env['url']}/rest/v1/public_recipes", params={"select": col, "limit": 1},
+                         headers={"apikey": env["pub"], "Authorization": f"Bearer {env['pub']}"}, timeout=30)
+        if r.status_code != 200:
+            missing.append(col)
+    if missing:
+        sys.exit(f"public_recipes is missing columns the upload needs: {missing}. "
+                 "If this is total_time, run in the Supabase SQL editor:\n"
+                 "  alter table public.public_recipes rename column prep_time to total_time;")
+    print("Schema check: all upload columns exist.")
 
 
 def upload(df: pd.DataFrame, env: dict, source: str, force: bool, no_images: bool) -> None:
@@ -689,7 +726,7 @@ def upload(df: pd.DataFrame, env: dict, source: str, force: bool, no_images: boo
                 rec[k] = int(v)
             elif isinstance(v, (np.floating,)):
                 rec[k] = float(v)
-        rec["prep_time"] = None if rec["prep_time"] is None else int(rec["prep_time"])
+        rec["total_time"] = None if rec["total_time"] is None else int(rec["total_time"])
         rec["servings"] = None if rec["servings"] is None else int(rec["servings"])
         records.append(rec)
     headers = {"apikey": env["write"], "Authorization": f"Bearer {env['write']}",
@@ -735,11 +772,20 @@ def selftest() -> None:
     assert clean_title("Bbq Chicken With Rice #2") == "BBQ Chicken with Rice"
     assert clean_title("Grandma's Apple Pie") == "Grandma's Apple Pie"
     assert clean_title("Easy Chicken and Dumplings") == "Easy Chicken and Dumplings"
+    assert clean_title("Red Currant &amp; Raspberry Jelly") == "Red Currant & Raspberry Jelly"
+    assert parse_r_vector('c("Mac &amp; cheese", "salt")') == ["Mac & cheese", "salt"]
+    assert parse_servings(None, "1 cake") is None
+    assert parse_servings(None, "12 muffins") == 12
+    assert parse_servings(6.0, "1 loaf") == 6
     assert clean_steps('c("1. Boil water.", "Step 2: Add pasta.", "")') == ["Boil water.", "Add pasta."]
     assert clean_ingredients('c("blueberries", "sugar")', 'c("4", NA)', True) == ["4 blueberries", "sugar"]
     assert clean_ingredients('c("blueberries", "sugar")', 'c("4", NA)', False) == ["blueberries", "sugar"]
     assert derive_cuisine(["< 60 Mins", "Thai", "Vegan"], "Curries") == "Thai"
     assert derive_cuisine(["Dessert"], "Pie") == "Pie"
+    assert derive_cuisine(["< 30 Mins"], "Weeknight") is None
+    assert derive_cuisine(["Southwest Asia (middle East)"], "Lamb/Sheep") == "Middle Eastern"
+    assert derive_dietary(["Easy"], "Vegan") == ["Vegan"]
+    assert derive_difficulty(["Poach the eggs.", "Serve."], 20, 4, ["Beginner Cook"]) == "Easy"
     assert derive_dietary(["Vegan", "Lactose Free", "Healthy", "Thai"]) == ["Vegan", "Dairy Free", "Healthy"]
     hard = derive_difficulty(["Poach the eggs in simmering water.", "Make the hollandaise and keep warm.", "Serve."], 40, 6)
     assert hard in ("Medium", "Hard"), hard
@@ -763,7 +809,8 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help=f"rows to select (default {DEFAULT_LIMIT})")
     ap.add_argument("--source", help="source tag written to each row (default: food_com_<csv stem>)")
     ap.add_argument("--with-quantities", action="store_true",
-                    help="prefix ingredients with the quantity column (off: Food.com quantities have no units)")
+                    help="prefix ingredients with the quantity column (off by default: chunk 1 has no units, "
+                         "so '4 blueberries' would be wrong)")
     ap.add_argument("--keep-variants", action="store_true",
                     help="fuzzy-dedup on full titles, so 'Easy Lasagna' and 'Lasagna' both survive")
     ap.add_argument("--check-images", action="store_true", help="HEAD-check 20 sampled image URLs")
@@ -804,6 +851,8 @@ def main() -> None:
         check_images(selected)
     if args.embed or args.upload:
         env = load_env()
+        if args.upload:
+            check_schema(env)
         selected = embed(selected, env)
         if args.upload:
             upload(selected, env, source, args.force, args.no_images)

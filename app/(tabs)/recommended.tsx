@@ -16,7 +16,7 @@ export default function Recommended() {
       // highest quality recipes as a sensible default.
       const { data, error } = await supabase
         .from("public_recipes")
-        .select("id, title, cuisine_type, prep_time, servings, difficulty, image_url")
+        .select("id, title, cuisine_type, total_time, servings, difficulty, image_url")
         .order("data_quality_score", { ascending: false })
         .limit(50);
 
@@ -29,7 +29,7 @@ export default function Recommended() {
             title: r.title,
             cuisine_type: r.cuisine_type,
             difficulty: r.difficulty,
-            prepTime: r.prep_time ? `${r.prep_time} min` : undefined,
+            totalTime: r.total_time ? `${r.total_time} min` : undefined,
             servings: r.servings,
             image_url: r.image_url ?? undefined,
           }))
