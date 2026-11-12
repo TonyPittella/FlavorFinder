@@ -13,7 +13,7 @@ export type RecipeMatch = {
   id: string;
   title: string;
   cuisine_type: string;
-  prep_time: number;
+  total_time: number;
   instructions: string;
   similarity: number;
 };
@@ -54,7 +54,7 @@ export async function chatWithChef(
 
   if (supabaseRecipeMatches && supabaseRecipeMatches.length > 0) {
     const recipeContext = supabaseRecipeMatches
-      .map((r, i) => `${i + 1}. "${r.title}" (${r.cuisine_type}, ${r.prep_time} min)`)
+      .map((r, i) => `${i + 1}. "${r.title}" (${r.cuisine_type}, ${r.total_time} min)`)
       .join('\n');
 
     contextMessages.push({

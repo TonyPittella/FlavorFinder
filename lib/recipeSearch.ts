@@ -7,7 +7,7 @@ export type RecipeSearchResult = {
   id: string;
   title: string;
   cuisine_type: string;
-  prep_time: number;
+  total_time: number;
   instructions: string;
   similarity: number;
 };
@@ -62,7 +62,7 @@ export async function getRecipesByIds(ids: string[]) {
 
   const { data, error } = await supabase
     .from('public_recipes')
-    .select('id, title, cuisine_type, prep_time, servings, difficulty, instructions, image_url')
+    .select('id, title, cuisine_type, total_time, servings, difficulty, instructions, image_url')
     .in('id', ids);
 
   if (error) {
@@ -76,7 +76,7 @@ export async function getRecipesByIds(ids: string[]) {
 export async function searchRecipesByTitle(query: string, limit = 10) {
   const { data, error } = await supabase
     .from('public_recipes')
-    .select('id, title, cuisine_type, prep_time, servings, difficulty, image_url')
+    .select('id, title, cuisine_type, total_time, servings, difficulty, image_url')
     .or(`title.ilike.%${query}%,cuisine_type.ilike.%${query}%`)
     .order('data_quality_score', { ascending: false })
     .limit(limit);
