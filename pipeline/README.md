@@ -43,7 +43,7 @@ column; off by default because Food.com quantities carry no units), `--no-images
 3. Titles: strips filler ("World's Best", "Greatest"), title-cases, then fixes `'S` to `'s` and acronyms.
 4. `total_time` = TotalTime, else Prep + Cook, in minutes (real ISO 8601 parsing, so `PT1H30M` is 90).
 5. `cuisine_type` from `Keywords` (cuisine whitelist), else `RecipeCategory`. `dietary_flags` from `Keywords`.
-6. `difficulty` Easy / Medium / Hard from technique keywords, step count, time and ingredient count.
+6. `difficulty` easy / medium / hard (lowercase, the column has a check constraint) from technique keywords, step count, time and ingredient count.
 7. Dedup: exact title, word-order fingerprint, then fuzzy (token sort ratio >= 90) within first-word blocks.
 8. `data_quality_score` = completeness; rank = score + Bayesian rating. Selection is spread across categories.
 9. Embeds `title + cuisine + flags + keywords + ingredient names + description` through the `embed`

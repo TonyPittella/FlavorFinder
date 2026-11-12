@@ -331,7 +331,8 @@ def derive_difficulty(steps: list[str], total_min: int | None, n_ingredients: in
         points += 2 if total_min > 180 else (1 if total_min > 90 else 0)
     if n_ingredients > 15:
         points += 1
-    return "Easy" if points <= 1 else ("Medium" if points <= 3 else "Hard")
+    # lowercase: public_recipes has a check constraint on this column and the app compares case-insensitively
+    return "easy" if points <= 1 else ("medium" if points <= 3 else "hard")
 
 
 def clean_description(raw) -> str | None:
@@ -742,7 +743,7 @@ def upload(df: pd.DataFrame, env: dict, source: str, force: bool, no_images: boo
             done += len(batch)
             print(f"  {done}/{len(records)}")
             continue
-        body = r.text[:300]
+        body = r.text[:2000]
         if r.status_code in (401, 403) or "42501" in body:
             sys.exit(f"Insert denied (HTTP {r.status_code}): {body}\n"
                      f"Row-level security blocks this key. Add SUPABASE_SECRET_KEY=<sb_secret_...> to {ENV_FILE} "
@@ -786,12 +787,12 @@ def selftest() -> None:
     assert derive_cuisine(["< 30 Mins"], "Weeknight") is None
     assert derive_cuisine(["Southwest Asia (middle East)"], "Lamb/Sheep") == "Middle Eastern"
     assert derive_dietary(["Easy"], "Vegan") == ["Vegan"]
-    assert derive_difficulty(["Poach the eggs.", "Serve."], 20, 4, ["Beginner Cook"]) == "Easy"
+    assert derive_difficulty(["Poach the eggs.", "Serve."], 20, 4, ["Beginner Cook"]) == "easy"
     assert derive_dietary(["Vegan", "Lactose Free", "Healthy", "Thai"]) == ["Vegan", "Dairy Free", "Healthy"]
     hard = derive_difficulty(["Poach the eggs in simmering water.", "Make the hollandaise and keep warm.", "Serve."], 40, 6)
-    assert hard in ("Medium", "Hard"), hard
-    assert derive_difficulty(["Mix.", "Bake."], 20, 4) == "Easy"
-    assert derive_difficulty(["Approach the stove."], 20, 4) == "Easy"
+    assert hard in ("medium", "hard"), hard
+    assert derive_difficulty(["Mix.", "Bake."], 20, 4) == "easy"
+    assert derive_difficulty(["Approach the stove."], 20, 4) == "easy"
     assert embed_text({"title": "Soup", "cuisine_type": float("nan"), "dietary_flags": [], "keywords": [],
                        "ingredients": ["2 carrots", "salt"], "description": None}) == "Soup. Ingredients: carrots, salt"
     assert normalize_for_dedup("Grandma's Chicken Soup!") == "grandma chicken soup"
