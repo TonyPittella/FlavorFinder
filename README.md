@@ -9,7 +9,7 @@ Built as a portfolio project to demonstrate applied AI/ML, data engineering, and
 ## What It Does
 
 - 🔍 **Semantic search** — type what you have or what you want, vector search finds the closest matching recipe by *meaning*, not just keywords
-- 🤖 **LLM adaptation** — Llama 3.1 rewrites the recipe to meet your dietary restrictions (gluten-free, vegan, nut allergy, etc.)
+- 🤖 **LLM adaptation** — GPT-OSS 20B rewrites the recipe to meet your dietary restrictions (gluten-free, vegan, nut allergy, etc.)
 - 📱 **Native mobile UI** — bottom tab navigation, shared gradient header, live Supabase-powered Explore screen
 - 🖼️ **Lazy image loading** — Unsplash photos fetched on first view and cached permanently — no bulk API abuse
 - 💾 **5,200+ real recipes** — seeded from the RecipeNLG dataset via a Python/Pandas cleaning pipeline
@@ -24,8 +24,9 @@ Built as a portfolio project to demonstrate applied AI/ML, data engineering, and
 | Navigation | Expo Router (file-based) |
 | Database | Supabase — PostgreSQL + pgvector |
 | Vector Search | pgvector `match_recipes()` SQL function, cosine similarity |
-| Embeddings | Hugging Face Inference API — `sentence-transformers/all-MiniLM-L6-v2` (384-dim) |
-| LLM | Groq API — `llama-3.1-8b-instant` |
+| Embeddings | `gte-small` (384-dim), built into Supabase Edge Functions — no external API |
+| LLM | Groq API — `openai/gpt-oss-20b` |
+| API Proxy | Supabase Edge Functions — keep Groq and Unsplash keys server-side |
 | Auth Storage | `expo-secure-store` (encrypted session tokens) |
 | Data Pipeline | Python, Pandas, rapidfuzz — Google Colab |
 | Image Pipeline | Unsplash API — lazy-fetch per recipe, ID cached in Supabase |
@@ -37,11 +38,11 @@ Built as a portfolio project to demonstrate applied AI/ML, data engineering, and
 ```
 User prompt ("I have chicken and lemon, make it gluten free")
          ↓
-Embed via sentence-transformers/all-MiniLM-L6-v2
+Embed via gte-small (Supabase Edge Function)
          ↓  (384-dimension vector)
 pgvector cosine similarity search → match_recipes() SQL function
          ↓  (top matching recipe from 5,300+)
-Full recipe + user prompt → Groq API (Llama 3.1 8B)
+Full recipe + user prompt → Groq API (GPT-OSS 20B)
          ↓
 Adapted recipe returned
 ```
@@ -109,6 +110,8 @@ components/
   RecipeCard.tsx           ← Card component with lazy Unsplash image load
 lib/
   supabase.js              ← Supabase client, SecureStore adapter, AppState refresh
+supabase/
+  functions/               ← Edge Functions: chef (Groq), embed (gte-small), recipe-image (Unsplash)
 ```
 
 ---
@@ -134,7 +137,6 @@ Recipes sourced from the [RecipeNLG dataset](https://recipenlg.cs.put.poznan.pl/
 - Expo Go app on Android or iOS
 - Supabase account (free tier)
 - Groq API key (free tier — [console.groq.com](https://console.groq.com))
-- Hugging Face API key (free tier — [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens))
 
 ### Setup
 
@@ -152,6 +154,21 @@ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key_here
 ```
 
 > **Note:** Supabase uses publishable keys (anon keys are legacy). Get yours from Supabase dashboard → Settings → API.
+
+Private keys never go in the app's `.env`. Create `supabase/functions/.env` (gitignored):
+
+```env
+GROQ_API_KEY=your_groq_key
+UNSPLASH_ACCESS_KEY=your_unsplash_access_key
+```
+
+Then set the secrets and deploy the Edge Functions:
+
+```bash
+supabase link --project-ref your-project-ref
+supabase secrets set --env-file supabase/functions/.env
+supabase functions deploy chef embed recipe-image --no-verify-jwt
+```
 
 Create an `env.d.ts` in the project root to resolve TypeScript squiggles:
 
@@ -180,7 +197,7 @@ Scan the QR code with Expo Go on your device.
 pgvector. The entire retrieval system depends on storing embeddings as first-class database columns and running cosine similarity queries against them. Supabase is PostgreSQL — pgvector is a one-line extension install. Firebase has no equivalent.
 
 **Why no separate backend server?**
-Supabase's JS SDK and the Groq API can both be called directly from the app at this stage. No Express/FastAPI layer needed. The architecture allows adding one later when self-hosting the model — Groq calls become model endpoint calls, nothing else changes.
+Supabase covers it. The app uses Supabase's JS SDK directly, and Supabase Edge Functions hold the Groq and Unsplash keys so none ship in the app bundle. No Express/FastAPI layer needed. Self-hosting the model later only changes the `chef` function.
 
 **Why `expo-secure-store` instead of `AsyncStorage`?**
 AsyncStorage's native module is null in some Expo Go environments — caused a production crash on device. `expo-secure-store` is first-party Expo, always available, and encrypts tokens at rest. Strictly better for auth session storage.
@@ -193,9 +210,9 @@ Unsplash free tier is 50 requests/hour. Pre-loading 5,300 recipes upfront would 
 ## Roadmap
 
 - [x] Supabase schema + pgvector setup
-- [x] Embedding pipeline (Hugging Face Inference API)
+- [x] Embedding pipeline (gte-small in Supabase Edge Functions)
 - [x] Vector similarity search (`match_recipes` SQL function)
-- [x] LLM recipe adaptation (Groq + Llama 3.1)
+- [x] LLM recipe adaptation (Groq + GPT-OSS 20B)
 - [x] RecipeNLG data pipeline (Python/Pandas/Colab)
 - [x] React Native app — bottom tab navigation, AppHeader, Explore screen
 - [x] RecipeCard + recipe detail screen

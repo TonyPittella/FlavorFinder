@@ -1,53 +1,25 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 
-const UNSPLASH_ACCESS_KEY = process.env.EXPO_PUBLIC_UNSPLASH_ACCESS_KEY!;
 const FALLBACK_URL =
   "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800&q=80";
 
 // Session-level cache: recipeId → image URL
 const imageCache = new Map<string, string>();
 
-function stripNoise(title: string): string {
-  return title
-    .replace(
-      /\b(easy|quick|simple|classic|homemade|best|healthy|creamy|crispy|baked|grilled|roasted)\b/gi,
-      ""
-    )
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
+// The recipe-image Edge Function searches Unsplash and saves the result to the DB
 async function fetchAndSaveImageUrl(recipeId: string, title: string): Promise<string> {
   try {
-    const query = encodeURIComponent(`${stripNoise(title)} food`);
-    const res = await fetch(
-      `https://api.unsplash.com/search/photos?query=${query}&per_page=1&orientation=landscape&content_filter=high`,
-      { headers: { Authorization: `Client-ID ${UNSPLASH_ACCESS_KEY}` } }
-    );
+    const { data, error } = await supabase.functions.invoke("recipe-image", {
+      body: { recipeId },
+    });
 
-    if (!res.ok) {
-      console.warn(`[useRecipeImage] Unsplash ${res.status} for "${title}"`);
+    if (error) {
+      console.warn(`[useRecipeImage] lookup failed for "${title}":`, error.message);
       return FALLBACK_URL;
     }
 
-    const data = await res.json();
-    const photo = data.results?.[0];
-    if (!photo) return FALLBACK_URL;
-
-    // Use the full URL from the API response — constructing from photo ID doesn't work for modern IDs
-    const url: string = photo.urls?.small ?? FALLBACK_URL;
-
-    // Save to DB in background
-    supabase
-      .from("public_recipes")
-      .update({ image_url: url })
-      .eq("id", recipeId)
-      .then(({ error }) => {
-        if (error) console.warn("[useRecipeImage] DB save failed:", error.message);
-      });
-
-    return url;
+    return data?.url ?? FALLBACK_URL;
   } catch (err) {
     console.warn("[useRecipeImage] fetch error:", err);
     return FALLBACK_URL;
