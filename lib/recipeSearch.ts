@@ -3,8 +3,6 @@
 
 import { supabase } from './supabase';
 
-const HF_API_KEY = process.env.EXPO_PUBLIC_HUGGINGFACE_API_KEY;
-
 export type RecipeSearchResult = {
   id: string;
   title: string;
@@ -15,35 +13,13 @@ export type RecipeSearchResult = {
 };
 
 async function embedText(text: string): Promise<number[]> {
-  if (!HF_API_KEY) {
-    throw new Error('EXPO_PUBLIC_HF_API_KEY is not set in your .env file');
+  const { data, error } = await supabase.functions.invoke('embed', { body: { text } });
+
+  if (error) {
+    throw new Error(`Embedding error: ${error.context?.status ?? error.message}`);
   }
 
-  const response = await fetch(
-    'https://router.huggingface.co/hf-inference/models/sentence-transformers/all-MiniLM-L6-v2/pipeline/feature-extraction',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${HF_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        inputs: text,
-        options: { wait_for_model: true },
-      }),
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(`HuggingFace embedding error: ${response.status}`);
-  }
-
-  const data = await response.json();
-  // HF returns either a flat array or nested — handle both
-  if (Array.isArray(data) && Array.isArray(data[0])) {
-    return data[0];
-  }
-  return data;
+  return data.embedding;
 }
 
 export async function searchRecipesByQuery(

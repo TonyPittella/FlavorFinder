@@ -1,0 +1,12 @@
+project_id = "FlavorFinder"
+
+# Publishable keys are not JWTs, so the platform check would reject them.
+# Each function checks the apikey header itself (functions/_shared/http.ts).
+[functions.chef]
+verify_jwt = false
+
+[functions.embed]
+verify_jwt = false
+
+[functions.recipe-image]
+verify_jwt = false
