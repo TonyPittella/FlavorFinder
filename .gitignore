@@ -58,3 +58,4 @@ app-example
 # Data pipeline (chunk CSVs, outputs, venv)
 pipeline/data/
 pipeline/.venv/
+__pycache__/
