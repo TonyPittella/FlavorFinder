@@ -1,6 +1,6 @@
 # 🍳 FlavorFinder
 
-A native Android/iOS recipe app powered by a full RAG (Retrieval-Augmented Generation) pipeline. Describe what's in your fridge or what you're craving — the app finds the closest real recipe via semantic vector search, then uses an LLM to adapt it to your dietary needs on the fly.
+A native Android/iOS recipe app powered by a RAG (Retrieval-Augmented Generation) pipeline. Describe what's in your fridge or what you're craving, and the app finds the closest real recipes, then uses an LLM to talk you through them or adapt one to your dietary needs.
 
 Built as a portfolio project to demonstrate applied AI/ML, data engineering, and full-stack native mobile development.
 
@@ -8,11 +8,12 @@ Built as a portfolio project to demonstrate applied AI/ML, data engineering, and
 
 ## What It Does
 
-- 🔍 **Semantic search** — type what you have or what you want, vector search finds the closest matching recipe by *meaning*, not just keywords
-- 🤖 **LLM adaptation** — GPT-OSS 20B rewrites the recipe to meet your dietary restrictions (gluten-free, vegan, nut allergy, etc.)
-- 📱 **Native mobile UI** — bottom tab navigation, shared gradient header, live Supabase-powered Explore screen
-- 🖼️ **Lazy image loading** — Unsplash photos fetched on first view and cached permanently — no bulk API abuse
-- 💾 **5,200+ real recipes** — seeded from the RecipeNLG dataset via a Python/Pandas cleaning pipeline
+- 💬 **AI chef chat**: ask for a dish, list what's in your fridge, or describe a mood, and the chef works out what you want
+- 🔍 **Hybrid search**: a fast title and cuisine match first, then semantic vector search that matches by *meaning* when keywords miss
+- 🤖 **Recipe adaptation**: the LLM rewrites a matched recipe for your constraints (gluten-free, vegan, nut allergy and so on)
+- 📱 **Native mobile UI**: bottom tab navigation, shared gradient header, live Explore screen and recipe detail pages
+- 🖼️ **Recipe images**: photos come with the recipe data, with a lazy fallback fetched on first view and cached
+- 💾 **2,300 real recipes**: from the Food.com recipe dataset, cleaned, scored and embedded by a Python pipeline
 
 ---
 
@@ -20,70 +21,38 @@ Built as a portfolio project to demonstrate applied AI/ML, data engineering, and
 
 | Layer | Technology |
 |---|---|
-| Frontend | Expo SDK 54 (React Native) — iOS & Android |
-| Navigation | Expo Router (file-based) |
-| Database | Supabase — PostgreSQL + pgvector |
-| Vector Search | pgvector `match_recipes()` SQL function, cosine similarity |
-| Embeddings | `gte-small` (384-dim), built into Supabase Edge Functions — no external API |
-| LLM | Groq API — `openai/gpt-oss-20b` |
-| API Proxy | Supabase Edge Functions — keep Groq and Unsplash keys server-side |
-| Auth Storage | `expo-secure-store` (encrypted session tokens) |
-| Data Pipeline | Python, Pandas, rapidfuzz — Google Colab |
-| Image Pipeline | Unsplash API — lazy-fetch per recipe, ID cached in Supabase |
+| Frontend | Expo SDK 54 (React Native, React 19, New Architecture), iOS & Android |
+| Navigation | Expo Router (file-based, typed routes) |
+| Database | Supabase: PostgreSQL + pgvector |
+| Embeddings | `gte-small` (384-dim), built into Supabase Edge Functions |
+| LLM | Groq API, `openai/gpt-oss-20b` |
+| Server logic | Supabase Edge Functions, so no API keys ship in the app |
+| Auth storage | `expo-secure-store` (encrypted session tokens) |
+| Data pipeline | Python, pandas |
+| Images | Food.com image URLs, Unsplash fallback |
 
 ---
 
 ## AI/ML Architecture
 
 ```
-User prompt ("I have chicken and lemon, make it gluten free")
+User message ("I have chicken and lemon, make it gluten free")
          ↓
-Embed via gte-small (Supabase Edge Function)
+LLM classifies the request (search, fridge, mood, modify or chat)
+         ↓
+Keyword match on title/cuisine → if nothing, embed with gte-small
          ↓  (384-dimension vector)
-pgvector cosine similarity search → match_recipes() SQL function
-         ↓  (top matching recipe from 5,300+)
-Full recipe + user prompt → Groq API (GPT-OSS 20B)
+pgvector cosine similarity search over the recipe table
+         ↓  (top matching recipes)
+Matches + conversation → Groq (GPT-OSS 20B)
          ↓
-Adapted recipe returned
+Chef reply + real recipe cards, or an adapted recipe
 ```
 
 **This demonstrates:**
-- **RAG (Retrieval-Augmented Generation)** — vector search grounds the LLM in real recipe data, reducing hallucination
-- **Semantic embeddings** — queries match by meaning, not keyword overlap ("citrus herb chicken" matches "lemon garlic chicken")
-- **Dietary adaptation** — LLM rewrites ingredients and instructions to constraints without hardcoded rules
-
----
-
-## Database Schema
-
-Five tables in Supabase:
-
-| Table | Purpose |
-|---|---|
-| `recipes` | Base recipe data + `embedding vector(384)` column |
-| `ingredients` | Canonical ingredient list with allergen/dietary flags |
-| `recipe_ingredients` | Join table — quantity, unit, prep notes per recipe |
-| `adaptations` | Cached LLM adaptations with GIN-indexed `constraint_tags` — reused on future identical requests |
-| `substitutions` | Ingredient swap suggestions for dietary modifications |
-
-**Production table:** `public_recipes` — ~5,300 recipes seeded from RecipeNLG dataset. RLS enabled with public SELECT policy.
-
-**Key SQL function:**
-```sql
-create or replace function match_recipes(
-  query_embedding vector(384),
-  match_threshold float default 0.5,
-  match_count     int   default 5
-)
-returns table (id uuid, title text, similarity float)
-language sql as $$
-  select id, title, 1 - (embedding <=> query_embedding) as similarity
-  from recipes
-  where 1 - (embedding <=> query_embedding) > match_threshold
-  order by embedding <=> query_embedding
-  limit match_count;
-$$;
-```
+- **RAG**: retrieval grounds the LLM in real recipe data, and the cards shown come from the database, not from the LLM's text
+- **Semantic embeddings**: queries match by meaning, not keyword overlap ("citrus herb chicken" matches "lemon garlic chicken")
+- **Dietary adaptation**: the LLM rewrites ingredients and steps to constraints without hardcoded rules
 
 ---
 
@@ -91,40 +60,42 @@ $$;
 
 ```
 app/
-  _layout.tsx              ← Root Stack navigator, SafeAreaProvider
+  _layout.tsx              ← Root Stack navigator
   (tabs)/
-    _layout.tsx            ← Bottom tab bar (5 visible tabs)
+    _layout.tsx            ← Bottom tab bar
     index.tsx              ← Home
-    explore.tsx            ← Live Supabase search + RecipeCard grid
+    explore.tsx            ← Recipe search + RecipeCard grid
+    flAIvor.tsx            ← AI chef chat
     saved.tsx
     shopping.tsx
     profile.tsx
-    popular.tsx            ← Hidden from tab bar (href: null pattern)
+    popular.tsx            ← Reached from Home tiles, hidden from the tab bar
     quick.tsx
     recommended.tsx
     surprise.tsx
   recipe/
-    [id].tsx               ← Dynamic route — recipe detail screen
+    [id].tsx               ← Recipe detail screen
 components/
-  AppHeader.tsx            ← Shared gradient header (yellow→red), search bar
-  RecipeCard.tsx           ← Card component with lazy Unsplash image load
-lib/
-  supabase.js              ← Supabase client, SecureStore adapter, AppState refresh
-supabase/
-  functions/               ← Edge Functions: chef (Groq), embed (gte-small), recipe-image (Unsplash)
+  AppHeader.tsx            ← Shared gradient header and search bar
+  RecipeCard.tsx           ← Recipe card with lazy image loading
+lib/                       ← Supabase client, chat and search helpers
+supabase/functions/        ← Edge Functions for the LLM, embeddings and images
+pipeline/                  ← Python data cleaning and loading pipeline
 ```
 
 ---
 
 ## Data Pipeline
 
-Recipes sourced from the [RecipeNLG dataset](https://recipenlg.cs.put.poznan.pl/) and cleaned via Python in Google Colab before upload:
+Recipes come from the Food.com recipe dataset. `pipeline/clean_recipes.py` turns a raw chunk into app-ready rows:
 
-- Null handling and column normalization
-- Fuzzy deduplication using `rapidfuzz`
-- Schema mapping to match Supabase table structure
-- Batched upload to Supabase with error logging
-- Result: ~5,300 clean recipes in `public_recipes`
+- Parses list columns and cleans titles
+- Derives total time, difficulty, cuisine and dietary flags
+- Removes duplicates and scores each recipe for data quality
+- Picks a set spread across categories
+- Embeds each recipe and loads it into Supabase
+
+It runs as a dry run by default and writes its output locally for review. See `pipeline/README.md` for setup.
 
 ---
 
@@ -133,10 +104,10 @@ Recipes sourced from the [RecipeNLG dataset](https://recipenlg.cs.put.poznan.pl/
 ### Prerequisites
 
 - Node.js 18+
-- Expo CLI (`npm install -g expo-cli`)
 - Expo Go app on Android or iOS
 - Supabase account (free tier)
-- Groq API key (free tier — [console.groq.com](https://console.groq.com))
+- Supabase CLI, to deploy the Edge Functions
+- Groq API key (free tier)
 
 ### Setup
 
@@ -153,33 +124,9 @@ EXPO_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key_here
 ```
 
-> **Note:** Supabase uses publishable keys (anon keys are legacy). Get yours from Supabase dashboard → Settings → API.
+> **Note:** anything prefixed `EXPO_PUBLIC_` is bundled into the app, so only the publishable key goes here. Private keys belong in Edge Function secrets, set with the Supabase CLI.
 
-Private keys never go in the app's `.env`. Create `supabase/functions/.env` (gitignored):
-
-```env
-GROQ_API_KEY=your_groq_key
-UNSPLASH_ACCESS_KEY=your_unsplash_access_key
-```
-
-Then set the secrets and deploy the Edge Functions:
-
-```bash
-supabase link --project-ref your-project-ref
-supabase secrets set --env-file supabase/functions/.env
-supabase functions deploy chef embed recipe-image --no-verify-jwt
-```
-
-Create an `env.d.ts` in the project root to resolve TypeScript squiggles:
-
-```ts
-declare namespace NodeJS {
-  interface ProcessEnv {
-    EXPO_PUBLIC_SUPABASE_URL: string;
-    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: string;
-  }
-}
-```
+Deploy the Edge Functions in `supabase/functions/` with the Supabase CLI and set their secrets there.
 
 ### Run the app
 
@@ -191,36 +138,22 @@ Scan the QR code with Expo Go on your device.
 
 ---
 
-## Key Technical Decisions
-
-**Why Supabase over Firebase?**
-pgvector. The entire retrieval system depends on storing embeddings as first-class database columns and running cosine similarity queries against them. Supabase is PostgreSQL — pgvector is a one-line extension install. Firebase has no equivalent.
-
-**Why no separate backend server?**
-Supabase covers it. The app uses Supabase's JS SDK directly, and Supabase Edge Functions hold the Groq and Unsplash keys so none ship in the app bundle. No Express/FastAPI layer needed. Self-hosting the model later only changes the `chef` function.
-
-**Why `expo-secure-store` instead of `AsyncStorage`?**
-AsyncStorage's native module is null in some Expo Go environments — caused a production crash on device. `expo-secure-store` is first-party Expo, always available, and encrypts tokens at rest. Strictly better for auth session storage.
-
-**Why lazy-fetch images?**
-Unsplash free tier is 50 requests/hour. Pre-loading 5,300 recipes upfront would take 100+ hours and flag the account. Lazy-fetch means each image is pulled once on first view and cached permanently in Supabase — zero wasted budget on recipes nobody looks at.
-
----
-
 ## Roadmap
 
-- [x] Supabase schema + pgvector setup
-- [x] Embedding pipeline (gte-small in Supabase Edge Functions)
-- [x] Vector similarity search (`match_recipes` SQL function)
-- [x] LLM recipe adaptation (Groq + GPT-OSS 20B)
-- [x] RecipeNLG data pipeline (Python/Pandas/Colab)
-- [x] React Native app — bottom tab navigation, AppHeader, Explore screen
+- [x] Supabase + pgvector setup
+- [x] Embeddings in Supabase Edge Functions
+- [x] Vector similarity search with keyword-first hybrid search
+- [x] AI chef chat and recipe adaptation (Groq + GPT-OSS 20B)
+- [x] Food.com data pipeline (2,300 recipes loaded)
+- [x] Bottom tab navigation, AppHeader, Explore screen
 - [x] RecipeCard + recipe detail screen
-- [x] Lazy Unsplash image pipeline
-- [x] Supabase auth client (SecureStore, env vars, AppState refresh)
+- [x] Recipe images with lazy fallback
+- [ ] Sign-in (Supabase Auth)
+- [ ] Saved recipes and shopping list tied to your account
+- [ ] Popular, Surprise and personalized Recommended screens
+- [ ] Semantic search on the Explore screen
+- [ ] Load more Food.com chunks
 - [ ] Camera → ingredient detection (vision model)
-- [ ] User authentication (Supabase Auth)
-- [ ] Saved recipes + shopping list (user-scoped RLS)
 - [ ] Self-hosted model via Ollama (replace Groq API calls)
 - [ ] App Store & Google Play submission
 
@@ -228,4 +161,4 @@ Unsplash free tier is 50 requests/hour. Pre-loading 5,300 recipes upfront would 
 
 ## Why This Project
 
-Most recipe apps are a single LLM call. This one is built around a proper RAG architecture — embeddings, vector search, and LLM adaptation as separate, composable layers. The data pipeline, schema design, and mobile implementation were all built from scratch. The goal is to eventually swap the managed APIs for self-hosted models and ship to both stores.
+Most recipe apps are a single LLM call. This one is built around a proper RAG architecture, with embeddings, vector search, and LLM generation as separate, composable layers. The data pipeline, schema design, and mobile implementation were all built from scratch. The goal is to eventually swap the managed APIs for self-hosted models and ship to both stores.
