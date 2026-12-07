@@ -39,6 +39,9 @@ async function callChef(body: object): Promise<string | null> {
 
   if (error) {
     const response = error.context;
+    if (response?.status === 429) {
+      throw new Error("The chef needs a breather. You've hit the request limit, so try again in a bit.");
+    }
     const detail = typeof response?.text === 'function' ? await response.text() : error.message;
     throw new Error(`Groq API error ${response?.status ?? 'network'}: ${detail}`);
   }

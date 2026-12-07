@@ -5,14 +5,9 @@
 // that already have an image return it without using Unsplash quota.
 
 import { createClient } from 'npm:@supabase/supabase-js@2.105.3';
-import { json, requireEnv, serve } from '../_shared/http.ts';
+import { adminKey, checkLimits, json, requireEnv, serve, tooManyRequests } from '../_shared/http.ts';
 
 const MAX_ID_CHARS = 64;
-
-function adminKey(): string {
-  const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}');
-  return keys.default ?? requireEnv('SUPABASE_SERVICE_ROLE_KEY');
-}
 
 function stripNoise(title: string): string {
   return title
@@ -41,7 +36,7 @@ async function searchUnsplash(title: string): Promise<string | null> {
   return data.results?.[0]?.urls?.small ?? null;
 }
 
-serve(async (body) => {
+serve('recipe-image', async (body) => {
   const { recipeId } = body;
   if (typeof recipeId !== 'string' || !recipeId || recipeId.length > MAX_ID_CHARS) {
     return json({ url: null });
@@ -64,6 +59,9 @@ serve(async (body) => {
   }
   if (!recipe) return json({ url: null });
   if (recipe.image_url) return json({ url: recipe.image_url });
+
+  // Shared cap on outside image searches, separate from the per-call limits
+  if (!(await checkLimits('unsplash'))) return tooManyRequests();
 
   const url = await searchUnsplash(recipe.title);
   if (!url) return json({ url: null });

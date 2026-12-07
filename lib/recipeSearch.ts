@@ -16,6 +16,9 @@ async function embedText(text: string): Promise<number[]> {
   const { data, error } = await supabase.functions.invoke('embed', { body: { text } });
 
   if (error) {
+    if (error.context?.status === 429) {
+      throw new Error("You've hit the search limit. Try again in a bit.");
+    }
     throw new Error(`Embedding error: ${error.context?.status ?? error.message}`);
   }
 

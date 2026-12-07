@@ -108,7 +108,7 @@ Respond ONLY with a JSON object, no markdown, no explanation:
   };
 }
 
-serve(async (body) => {
+serve('chef', async (body) => {
   const request =
     body.action === 'chat' ? buildChatRequest(body) :
     body.action === 'modify' ? buildModifyRequest(body) :

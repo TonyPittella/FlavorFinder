@@ -62,3 +62,4 @@ __pycache__/
 
 # internal notes, never commit
 CLAUDE.md
+supabase/migrations/

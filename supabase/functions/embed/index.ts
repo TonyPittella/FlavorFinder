@@ -18,7 +18,7 @@ const MAX_TEXT_CHARS = 2_000;
 
 const session = new Supabase.ai.Session('gte-small');
 
-serve(async (body) => {
+serve('embed', async (body) => {
   const { text } = body;
   if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT_CHARS) {
     return json({ error: 'Invalid request' }, 400);
