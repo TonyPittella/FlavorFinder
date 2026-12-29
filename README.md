@@ -10,7 +10,7 @@ Built as a portfolio project to demonstrate applied AI/ML, data engineering, and
 
 - 💬 **AI chef chat**: ask for a dish, list what's in your fridge, or describe a mood, and the chef works out what you want
 - 🔍 **Hybrid search**: a fast title and cuisine match first, then semantic vector search that matches by *meaning* when keywords miss
-- 🤖 **Recipe adaptation**: the LLM rewrites a matched recipe to keep your dietary preferences in mind, such as vegetarian or vegan. It does not check for allergens, so always read the ingredients yourself
+- 🤖 **Recipe adaptation**: the LLM rewrites a matched recipe to keep your dietary preferences in mind, such as vegetarian or vegan
 - 📱 **Native mobile UI**: bottom tab navigation, shared gradient header, live Explore screen and recipe detail pages
 - 🖼️ **Recipe images**: photos come with the recipe data, with a lazy fallback fetched on first view and cached
 - 💾 **2,300 real recipes**: from the Food.com recipe dataset, cleaned, scored and embedded by a Python pipeline
