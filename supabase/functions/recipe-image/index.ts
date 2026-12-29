@@ -1,9 +1,3 @@
-// Finds a photo for a recipe and stores it on public_recipes.image_url.
-//
-// Callers send only a recipe id. The title comes from the database and the URL
-// from Unsplash, so a caller can't write arbitrary content to the table. Recipes
-// that already have an image return it without using Unsplash quota.
-
 import { createClient } from 'npm:@supabase/supabase-js@2.105.3';
 import { adminKey, checkLimits, json, requireEnv, serve, tooManyRequests } from '../_shared/http.ts';
 
@@ -32,7 +26,6 @@ async function searchUnsplash(title: string): Promise<string | null> {
   }
 
   const data = await res.json();
-  // Use the full URL from the API response — constructing from photo ID doesn't work for modern IDs
   return data.results?.[0]?.urls?.small ?? null;
 }
 
@@ -46,7 +39,6 @@ serve('recipe-image', async (body) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  // An id that doesn't fit the column type comes back as an error, handled here
   const { data: recipe, error } = await admin
     .from('public_recipes')
     .select('title, image_url')
@@ -60,7 +52,6 @@ serve('recipe-image', async (body) => {
   if (!recipe) return json({ url: null });
   if (recipe.image_url) return json({ url: recipe.image_url });
 
-  // Shared cap on outside image searches, separate from the per-call limits
   if (!(await checkLimits('unsplash'))) return tooManyRequests();
 
   const url = await searchUnsplash(recipe.title);

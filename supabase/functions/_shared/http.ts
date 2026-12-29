@@ -1,10 +1,3 @@
-// Shared request handling for the app's Edge Functions.
-//
-// The project uses sb_publishable_ keys, which are not JWTs, so the platform's
-// verify_jwt check is off (see supabase/config.toml) and the key is checked here.
-// The publishable key is public, so this only filters out casual traffic. It
-// does not identify a user, which is why every function is also rate limited.
-
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -18,8 +11,6 @@ export function json(body: unknown, status = 200): Response {
   });
 }
 
-// SUPABASE_PUBLISHABLE_KEYS is a JSON object of key name to key value.
-// An unset or malformed value yields no keys, so every request is refused.
 function publishableKeys(): string[] {
   try {
     const parsed = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}');
@@ -40,25 +31,14 @@ export function requireEnv(name: string): string {
   return value;
 }
 
-// Secret key for server-side database calls. Never sent to the app.
 export function adminKey(): string {
   try {
     const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}');
     if (typeof keys.default === 'string') return keys.default;
   } catch {
-    // fall through to the legacy key
   }
   return requireEnv('SUPABASE_SERVICE_ROLE_KEY');
 }
-
-// ---- Rate limiting ----
-//
-// Counters live in a table only the service role can touch. The limits
-// themselves come from the RATE_LIMITS function secret, a JSON object keyed by
-// limit name:
-//   { "<name>": { "perIp": [{ "window": seconds, "max": n }], "global": [...] } }
-// Every check fails closed: a missing name, bad config or failed check refuses
-// the request.
 
 type Window = { window: number; max: number };
 type Limit = Window & { bucket: string };
@@ -88,7 +68,6 @@ function limitConfig(name: string): LimitConfig | null {
   }
 }
 
-// callerId is required when the named config has per-IP limits.
 export async function checkLimits(name: string, callerId?: string): Promise<boolean> {
   const config = limitConfig(name);
   if (!config) {
@@ -97,7 +76,6 @@ export async function checkLimits(name: string, callerId?: string): Promise<bool
   }
   if (config.perIp?.length && !callerId) return false;
 
-  // Per-IP limits first, so a blocked caller doesn't use up the shared ones.
   const limits: Limit[] = [
     ...(config.perIp ?? []).map((l) => ({ ...l, bucket: `${name}:ip:${callerId}:${l.window}` })),
     ...(config.global ?? []).map((l) => ({ ...l, bucket: `${name}:all:${l.window}` })),
@@ -121,7 +99,6 @@ export async function checkLimits(name: string, callerId?: string): Promise<bool
   }
 }
 
-// Hashed so raw IP addresses are never stored.
 async function callerId(req: Request): Promise<string> {
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip));

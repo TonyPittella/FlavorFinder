@@ -2,7 +2,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Image, Animated } from "react
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
-import { useRecipeImage } from "@/hooks/useRecipeImage"; // adjust path if needed
+import { useRecipeImage } from "@/hooks/useRecipeImage";
 
 export type Recipe = {
   id: string;
@@ -11,8 +11,8 @@ export type Recipe = {
   totalTime?: string;
   servings?: number;
   difficulty?: string;
-  image?: string;      // legacy direct URL, still respected if present
-  image_url?: string;  // DB-stored URL from Unsplash (preferred)
+  image?: string;
+  image_url?: string;
 };
 
 type RecipeCardProps = {
@@ -20,8 +20,6 @@ type RecipeCardProps = {
   onSave?: () => void;
   isSaved?: boolean;
 };
-
-// ─── Skeleton shimmer ─────────────────────────────────────────────────────────
 
 function ImageSkeleton() {
   const shimmer = useRef(new Animated.Value(0)).current;
@@ -41,8 +39,6 @@ function ImageSkeleton() {
     <Animated.View style={[styles.image, styles.skeleton, { opacity }]} />
   );
 }
-
-// ─── Card ─────────────────────────────────────────────────────────────────────
 
 export function RecipeCard({ recipe, onSave, isSaved }: RecipeCardProps) {
   const router = useRouter();
@@ -70,7 +66,6 @@ export function RecipeCard({ recipe, onSave, isSaved }: RecipeCardProps) {
       activeOpacity={0.85}
       onPress={() => router.push(`/recipe/${recipe.id}`)}
     >
-      {/* Image or skeleton */}
       {loading && !recipe.image ? (
         <ImageSkeleton />
       ) : (
@@ -81,14 +76,12 @@ export function RecipeCard({ recipe, onSave, isSaved }: RecipeCardProps) {
         />
       )}
 
-      {/* Difficulty badge */}
       {recipe.difficulty && (
         <View style={[styles.badge, { backgroundColor: difficultyColor(recipe.difficulty) }]}>
           <Text style={styles.badgeText}>{recipe.difficulty}</Text>
         </View>
       )}
 
-      {/* Content */}
       <View style={styles.content}>
         <View style={styles.titleRow}>
           <Text style={[styles.title, { flex: 1 }]} numberOfLines={2}>{recipe.title}</Text>

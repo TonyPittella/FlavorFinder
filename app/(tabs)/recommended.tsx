@@ -11,9 +11,6 @@ export default function Recommended() {
 
   useEffect(() => {
     async function fetchRecommended() {
-      // TODO: swap this query for a Supabase vector search (match_recipes RPC)
-      // once user preference embeddings are in place. For now, surfaces the
-      // highest quality recipes as a sensible default.
       const { data, error } = await supabase
         .from("public_recipes")
         .select("id, title, cuisine_type, total_time, servings, difficulty, image_url")

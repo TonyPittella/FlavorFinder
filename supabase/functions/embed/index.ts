@@ -1,11 +1,5 @@
-// Embeds text with gte-small, the model built into Supabase's Edge Runtime.
-// No external API or key is involved. Stored recipe vectors must be made with
-// this same function, or search results will be meaningless.
-
 import { json, serve } from '../_shared/http.ts';
 
-// Global provided by Supabase's Edge Runtime. It does not exist in plain Deno,
-// so this function can only run deployed or under `supabase functions serve`.
 declare const Supabase: {
   ai: {
     Session: new (model: 'gte-small') => {

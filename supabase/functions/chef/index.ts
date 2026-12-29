@@ -1,6 +1,3 @@
-// Groq chat completions for the AI chef. Prompts, model and token limits live
-// here so a caller can only run these two fixed tasks, not arbitrary LLM calls.
-
 import { json, requireEnv, serve } from '../_shared/http.ts';
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';

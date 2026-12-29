@@ -25,14 +25,12 @@ export function AppHeader({ onSearch }: AppHeaderProps) {
       style={styles.container}
     >
       <StatusBar barStyle="light-content" />
-      {/* Title Row */}
       <View style={styles.titleRow}>
         <Text style={styles.appName}>FlavorFinder</Text>
         <Pressable onPress={() => router.push("/profile" as any)} style={styles.settingsBtn}>
           <Ionicons name="settings-outline" size={22} color="white" />
         </Pressable>
       </View>
-      {/* Search Bar */}
       <View style={styles.searchBar}>
         <Ionicons name="search-outline" size={18} color="#9ca3af" />
         <TextInput

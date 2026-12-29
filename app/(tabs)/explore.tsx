@@ -25,7 +25,6 @@ export default function Explore() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [searching, setSearching] = useState(false);
 
-  // Load default top-quality recipes once
   useEffect(() => {
     async function fetchDefault() {
       const { data, error } = await supabase
@@ -41,7 +40,6 @@ export default function Explore() {
     fetchDefault();
   }, []);
 
-  // Debounced Supabase search when user types
   useEffect(() => {
     const q = search.trim();
     if (!q) {

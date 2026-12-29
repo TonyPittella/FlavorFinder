@@ -1,7 +1,3 @@
-// lib/groq.ts
-// Conversational recipe assistant. Groq calls and prompts live in the `chef`
-// Edge Function (supabase/functions/chef); this file builds context and parses replies.
-
 import { supabase } from './supabase';
 
 export type ChatMessage = {
@@ -33,7 +29,6 @@ export type AIRecipeResponse = {
   recipeTitle?: string;
 };
 
-// Returns the model's raw text, or null if it sent none
 async function callChef(body: object): Promise<string | null> {
   const { data, error } = await supabase.functions.invoke('chef', { body });
 

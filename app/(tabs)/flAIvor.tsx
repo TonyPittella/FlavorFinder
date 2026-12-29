@@ -1,6 +1,3 @@
-// app/(tabs)/flAIvor.tsx
-// FlavorFinder AI Chef — returns recipe cards, not prose
-
 import React, { useState, useRef, useCallback } from 'react';
 import {
   View,
@@ -22,8 +19,6 @@ import { chatWithChef, generateModifiedRecipe, ChatMessage, RecipeMatch } from '
 import { hybridSearch, getFullRecipe } from '@/lib/recipeSearch';
 import { saveUserRecipe } from '@/lib/userRecipes';
 
-// ─── Types ───────────────────────────────────────────────────────────────────
-
 type MessageItem =
   | { type: 'bubble'; id: string; role: 'user' | 'assistant'; content: string; isLoading?: boolean }
   | { type: 'recipes'; id: string; recipes: Recipe[] }
@@ -38,14 +33,11 @@ type MessageItem =
       adaptedInstructions: string;
     };
 
-// public_recipes.ingredients can be an array or a newline/comma-separated string
 function toIngredientList(raw: unknown): string[] {
   if (!raw) return [];
   if (Array.isArray(raw)) return raw.map((s) => String(s).trim()).filter(Boolean);
   return String(raw).split(/\n|,/).map((s) => s.trim()).filter(Boolean);
 }
-
-// ─── Suggestion chips ────────────────────────────────────────────────────────
 
 const STARTER_PROMPTS = [
   "I have chicken, rice, and peppers 🌶️",
@@ -55,15 +47,12 @@ const STARTER_PROMPTS = [
   "Use up some leftover veggies",
 ];
 
-// ─── Component ───────────────────────────────────────────────────────────────
-
 export default function ChatScreen() {
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [conversationHistory, setConversationHistory] = useState<ChatMessage[]>([]);
   const [savedRecipes, setSavedRecipes] = useState<Set<string>>(new Set());
-  // Recipes shown in the last search — lets follow-ups like "make that vegan" find their base recipe
   const [lastMatches, setLastMatches] = useState<RecipeMatch[]>([]);
   const flatListRef = useRef<FlatList>(null);
 
@@ -94,11 +83,8 @@ export default function ChatScreen() {
         { role: 'user', content: userText },
       ];
 
-      // Step 1: get intent + distilled search query from Groq.
-      // Previously shown recipes are passed so it can resolve "that one" for modify requests.
       const aiResponse = await chatWithChef(newHistory, lastMatches);
 
-      // Modify: fetch the full base recipe and have the LLM adapt it
       if (aiResponse.intent === 'modify' && lastMatches.length > 0) {
         const wanted = aiResponse.recipeTitle?.toLowerCase().trim();
         const base =
@@ -147,7 +133,6 @@ export default function ChatScreen() {
       let assistantMessage = aiResponse.message;
 
       if (aiResponse.intent !== 'chat' && aiResponse.intent !== 'modify') {
-        // Step 2: retrieve — use the LLM's distilled query, fall back to raw text
         const rows = await hybridSearch(aiResponse.searchQuery || userText, 5);
 
         if (rows.length > 0) {
@@ -161,7 +146,6 @@ export default function ChatScreen() {
           }));
           setLastMatches(matches);
 
-          // Step 3: augmented generation — answer grounded in the retrieved recipes
           const grounded = await chatWithChef(newHistory, matches);
           assistantMessage = grounded.message;
         }
@@ -177,11 +161,9 @@ export default function ChatScreen() {
         }));
       }
 
-      // Remove loading bubble
       setMessages((prev) => prev.filter((m) => m.id !== loadingId));
 
       if (recipes.length > 0) {
-        // Show the grounded reply (or a brief label) then the cards
         addMessage({
           type: 'bubble',
           id: `assistant-${Date.now()}`,
@@ -190,7 +172,6 @@ export default function ChatScreen() {
         });
         addMessage({ type: 'recipes', id: `recipes-${Date.now()}`, recipes });
       } else {
-        // No results — fall back to the conversational message
         addMessage({
           type: 'bubble',
           id: `assistant-${Date.now()}`,
@@ -230,7 +211,6 @@ export default function ChatScreen() {
     }
   }, []);
 
-  // Saves the adapted version to user_recipes — the original public recipe is untouched
   const handleSaveModified = useCallback(async (item: Extract<MessageItem, { type: 'modified_recipe' }>) => {
     try {
       const saved = await saveUserRecipe({
@@ -248,8 +228,6 @@ export default function ChatScreen() {
       Alert.alert('Sign in required', 'Create an account to save recipes.');
     }
   }, []);
-
-  // ─── Render item ─────────────────────────────────────────────────────────
 
   const renderItem = useCallback(({ item }: { item: MessageItem }) => {
     if (item.type === 'bubble') {
@@ -304,8 +282,6 @@ export default function ChatScreen() {
   }, [savedRecipes, handleSaveRecipe, handleSaveModified]);
 
   const showEmpty = messages.length === 0;
-
-  // ─── Render ──────────────────────────────────────────────────────────────
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -382,8 +358,6 @@ export default function ChatScreen() {
     </SafeAreaView>
   );
 }
-
-// ─── Styles ──────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#0D0D0D' },

@@ -1,6 +1,3 @@
-// components/AIRecipeCard.tsx
-// Compact recipe card shown in chat results — links to full recipe detail
-
 import React from 'react';
 import {
   View,

@@ -30,7 +30,6 @@ export default function Surprise() {
 
   return (
     <View style={styles.container}>
-      {/* Header */}
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <Ionicons name="sparkles" size={28} color="#eab308" />
@@ -60,7 +59,6 @@ export default function Surprise() {
         </Pressable>
       </View>
 
-      {/* Recipe Card */}
       <View style={[styles.cardWrap, isShuffling && { opacity: 0 }]}>
         <RecipeCard recipe={recipe} />
       </View>

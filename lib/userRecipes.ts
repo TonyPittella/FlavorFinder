@@ -1,6 +1,3 @@
-// lib/userRecipes.ts
-// Save and retrieve user-modified recipes tied to their account
-
 import { supabase } from './supabase';
 
 export type UserRecipe = {

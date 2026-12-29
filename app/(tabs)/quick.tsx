@@ -3,7 +3,7 @@ import { ScrollView, View, Text, StyleSheet, ActivityIndicator } from "react-nat
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { RecipeCard, Recipe } from "../../components/RecipeCard";
-import { supabase } from "@/lib/supabase"; // adjust path if needed
+import { supabase } from "@/lib/supabase";
 
 export default function QuickRecipes() {
   const [recipes, setRecipes] = useState<Recipe[]>([]);

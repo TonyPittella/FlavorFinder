@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""
-FlavorFinder recipe cleaner.
-
-Turns one Food.com chunk CSV into rows for the `public_recipes` table:
-parse the R-vector list columns, clean titles, derive times / difficulty /
-cuisine / dietary flags, dedupe, score, pick the best N, embed through the
-`embed` Edge Function and (only with --upload) insert into Supabase.
-
-Dry run is the default. Nothing touches Supabase unless --embed or --upload
-is passed. Keys are read from FlavorFinder/.env and are never printed.
-
-    python pipeline/clean_recipes.py pipeline/data/raw/chunk_01.csv --inspect
-    python pipeline/clean_recipes.py pipeline/data/raw/chunk_01.csv
-    python pipeline/clean_recipes.py pipeline/data/raw/chunk_01.csv --embed --upload
-"""
 
 from __future__ import annotations
 
@@ -35,7 +20,6 @@ import requests
 from dotenv import dotenv_values
 from rapidfuzz import fuzz, process
 
-# ─── Paths and config ────────────────────────────────────────────────────────
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 REPO_DIR = PIPELINE_DIR.parent
@@ -49,7 +33,6 @@ EMBED_WORKERS = 4
 UPLOAD_BATCH = 200
 FUZZY_CUTOFF = 90
 
-# Food.com column names -> ours. Anything not listed is ignored.
 COLUMN_MAP = {
     "Name": "title",
     "RecipeInstructions": "instructions_raw",
@@ -69,8 +52,6 @@ COLUMN_MAP = {
     "RecipeId": "source_id",
 }
 
-# Judgement words that add clutter and nothing else. Recipes are kept, only
-# the words go (decision 2026-11-11). Order matters: longer phrases first.
 FILLER_PHRASES = [
     r"world'?s (?:very )?best", r"the best ever", r"best ever", r"the (?:very )?best",
     r"(?:very )?best", r"the greatest", r"greatest", r"award[- ]winning", r"to die for",
@@ -88,7 +69,6 @@ TRAILING_JUNK_RE = re.compile(
 SMALL_WORDS = {"a", "an", "the", "and", "or", "of", "with", "in", "on", "for", "to", "from", "at", "by", "n", "&"}
 ACRONYMS = {"&": "&", "bbq": "BBQ", "blt": "BLT", "pb&j": "PB&J", "pb": "PB", "ww": "WW", "ii": "II", "iii": "III", "xo": "XO"}
 
-# Words that don't identify a dish; skipped when choosing a dedup block key.
 BLOCK_STOPWORDS = SMALL_WORDS | {
     "easy", "simple", "quick", "fast", "basic", "classic", "homemade", "old", "fashioned",
     "healthy", "light", "low", "fat", "skinny", "clean", "fresh", "creamy", "crispy", "cheesy",
@@ -98,7 +78,6 @@ BLOCK_STOPWORDS = SMALL_WORDS | {
     "style", "summer", "winter", "holiday", "christmas", "thanksgiving",
 }
 
-# Keywords -> cuisine_type. Checked in order; first hit wins.
 CUISINES = [
     "Italian", "Mexican", "Chinese", "Thai", "Indian", "Japanese", "French", "Greek", "Spanish",
     "German", "Korean", "Vietnamese", "Lebanese", "Turkish", "Moroccan", "Ethiopian", "Egyptian",
@@ -115,7 +94,6 @@ CUISINE_LOOKUP = {c.lower(): c for c in CUISINES}
 CUISINE_LOOKUP.update({"southwest asia (middle east)": "Middle Eastern", "cantonese": "Chinese", "szechuan": "Chinese",
                        "southwestern u.s.": "Southwestern", "southern u.s.": "Southern"})
 
-# RecipeCategory values that are tags, not dishes. Never used as a cuisine_type fallback.
 TAG_CATEGORIES = {
     "< 15 mins", "< 30 mins", "< 60 mins", "< 4 hours", "weeknight", "easy", "healthy", "low protein",
     "very low carbs", "low cholesterol", "high protein", "high in...", "free of...", "kid friendly",
@@ -126,7 +104,6 @@ TAG_CATEGORIES = {
     "dehydrator", "steam", "beginner cook", "lactose free", "vegan", "kosher", "high fiber", "no shell fish",
 }
 
-# Keywords -> dietary_flags. Food.com vocabulary; tune after --inspect.
 DIETARY_MAP = {
     "vegan": "Vegan", "vegetarian": "Vegetarian", "lactose free": "Dairy Free", "dairy free": "Dairy Free",
     "egg free": "Egg Free", "gluten free": "Gluten Free", "kosher": "Kosher",
@@ -136,8 +113,6 @@ DIETARY_MAP = {
     "low sodium": "Low Sodium", "sugar free": "Sugar Free", "diabetic friendly": "Diabetic Friendly",
 }
 
-# Techniques that trip up new cooks. +2 each, capped at 4. Word boundaries so
-# "poach" does not match "approach".
 HARD_TECHNIQUES = [
     r"poach(?:ed|ing)?", r"temper(?:ed|ing)?\b(?! tantrum)", r"souffl[eé]s?", r"emulsif(?:y|ied|ying)",
     r"deep[- ]fr(?:y|ied|ying)", r"knead(?:ed|ing)?", r"proof(?:ed|ing)?\b", r"let (?:it |the dough )?rise",
@@ -151,17 +126,14 @@ HARD_TECHNIQUES = [
 ]
 HARD_RE = re.compile(r"\b(?:" + "|".join(HARD_TECHNIQUES) + r")\b", re.IGNORECASE)
 
-# Non-food categories to drop outright. Food.com has a few.
 EXCLUDE_CATEGORIES = {"household cleaner", "homeopathy/remedies", "pet food", "bath/beauty"}
 
 QUALITY_WEIGHTS = {
     "has_description": 0.15, "has_image": 0.15, "has_cuisine": 0.10, "has_keywords": 0.10,
     "has_servings": 0.10, "has_time": 0.10, "enough_ingredients": 0.15, "enough_steps": 0.15,
 }
-BAYES_M = 10  # reviews of prior weight for the Bayesian rating
+BAYES_M = 10
 
-
-# ─── Parsers ─────────────────────────────────────────────────────────────────
 
 _R_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|\b(NA)\b')
 
@@ -178,10 +150,6 @@ def is_null(v) -> bool:
 
 
 def parse_r_vector(value, keep_na: bool = False) -> list:
-    """Parse an R `c("a", "b", NA)` string into a list of str (None for NA when keep_na).
-
-    Also accepts `character(0)`, a bare quoted string, a JSON list, or a bare string.
-    """
     if is_null(value):
         return []
     s = html.unescape(str(value)).strip()
@@ -217,7 +185,6 @@ _ISO_DURATION = re.compile(
 
 
 def parse_minutes(value) -> int | None:
-    """ISO 8601 duration (PT1H30M) or loose text (1 hr 30 min) to whole minutes."""
     if is_null(value):
         return None
     s = str(value).strip()
@@ -249,8 +216,6 @@ def clean_title(raw) -> str | None:
     t = re.sub(r"\(\s*\)", "", t).strip()
     if len(t) < 3:
         return None
-    # Smart title case. str.title() breaks possessives ("Bob'S") and acronyms,
-    # so fix those after casing, never before.
     words = t.title().split(" ")
     fixed = []
     for i, w in enumerate(words):
@@ -331,7 +296,6 @@ def derive_difficulty(steps: list[str], total_min: int | None, n_ingredients: in
         points += 2 if total_min > 180 else (1 if total_min > 90 else 0)
     if n_ingredients > 15:
         points += 1
-    # lowercase: public_recipes has a check constraint on this column and the app compares case-insensitively
     return "easy" if points <= 1 else ("medium" if points <= 3 else "hard")
 
 
@@ -356,7 +320,6 @@ def first_image(raw) -> str | None:
 
 
 def parse_servings(servings_raw, yield_raw) -> int | None:
-    """RecipeServings when present; else the RecipeYield count, but only if it is 2+ ("1 cake" is not 1 serving)."""
     for v, minimum in ((servings_raw, 1), (yield_raw, 2)):
         if is_null(v):
             continue
@@ -376,7 +339,6 @@ def normalize_for_dedup(title: str) -> str:
 
 
 def dish_key(norm_title: str) -> str:
-    """Title with descriptive words removed: 'easy classic chicken soup' -> 'chicken soup'."""
     words = [w for w in norm_title.split() if w not in BLOCK_STOPWORDS]
     return " ".join(words) if words else norm_title
 
@@ -387,8 +349,6 @@ def block_key(norm_title: str) -> str:
             return w
     return norm_title.split()[0] if norm_title else "?"
 
-
-# ─── Stages ──────────────────────────────────────────────────────────────────
 
 def load(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path, low_memory=False)
@@ -509,12 +469,6 @@ def score(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def dedupe(df: pd.DataFrame, keep_variants: bool = False) -> pd.DataFrame:
-    """Exact, word-order and fuzzy title dedup. Keeps the best-ranked row of each group.
-
-    The fuzzy pass compares titles with descriptive words removed, so "Easy Lasagna",
-    "Classic Lasagna" and "Lasagna" collapse to the best-ranked one. --keep-variants
-    compares full titles instead and keeps them all.
-    """
     df = df.sort_values("rank", ascending=False).reset_index(drop=True)
     df["_norm"] = df["title"].map(normalize_for_dedup)
     before = len(df)
@@ -533,7 +487,7 @@ def dedupe(df: pd.DataFrame, keep_variants: bool = False) -> pd.DataFrame:
     for idxs in blocks.values():
         if len(idxs) < 2:
             continue
-        titles = [df.at[i, "_key"] for i in idxs]  # already in rank order
+        titles = [df.at[i, "_key"] for i in idxs]
         sim = process.cdist(titles, titles, scorer=fuzz.token_sort_ratio, score_cutoff=FUZZY_CUTOFF, workers=-1)
         for a in range(len(idxs)):
             if idxs[a] in drop:
@@ -546,7 +500,6 @@ def dedupe(df: pd.DataFrame, keep_variants: bool = False) -> pd.DataFrame:
 
 
 def select(df: pd.DataFrame, limit: int) -> pd.DataFrame:
-    """Pick `limit` rows: per-category quota proportional to sqrt(category size), then fill by rank."""
     if len(df) <= limit:
         return df
     df = df.sort_values("rank", ascending=False)
@@ -602,8 +555,6 @@ def check_images(df: pd.DataFrame, n: int = 20) -> None:
     ok = counts.get(200, 0)
     print("Verdict:", "image_url looks usable" if ok >= 0.8 * len(sample) else "most fail; use --no-images on upload")
 
-
-# ─── Supabase ────────────────────────────────────────────────────────────────
 
 def load_env() -> dict:
     env = dotenv_values(ENV_FILE)
@@ -695,7 +646,6 @@ def count_rows(env: dict, source: str) -> int:
 
 
 def check_schema(env: dict) -> None:
-    """Fail early if public_recipes lacks any column the upload writes (e.g. before a rename has been run)."""
     missing = []
     for col in UPLOAD_COLUMNS:
         r = requests.get(f"{env['url']}/rest/v1/public_recipes", params={"select": col, "limit": 1},
@@ -752,8 +702,6 @@ def upload(df: pd.DataFrame, env: dict, source: str, force: bool, no_images: boo
     print(f"Upload complete: {done} rows. Now {count_rows(env, source)} rows with source={source!r}.")
 
 
-# ─── Self test ───────────────────────────────────────────────────────────────
-
 def selftest() -> None:
     assert parse_r_vector('c("Drain the tofu.", "Cut tofu into \\"cubes\\".")') == ["Drain the tofu.", 'Cut tofu into "cubes".']
     assert parse_r_vector("character(0)") == []
@@ -802,8 +750,6 @@ def selftest() -> None:
     assert dish_key("easy") == "easy"
     print("selftest: all checks passed")
 
-
-# ─── Main ────────────────────────────────────────────────────────────────────
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

@@ -1,6 +1,3 @@
-// lib/recipeSearch.ts
-// Embeds a search query and hits match_recipes() in Supabase pgvector
-
 import { supabase } from './supabase';
 
 export type RecipeSearchResult = {
@@ -92,7 +89,6 @@ export async function searchRecipesByTitle(query: string, limit = 10) {
   return data ?? [];
 }
 
-// Tries title match first; falls back to vector search if no title hits.
 export async function hybridSearch(query: string, limit = 5) {
   const titleResults = await searchRecipesByTitle(query, limit);
   if (titleResults.length > 0) return titleResults.slice(0, limit);

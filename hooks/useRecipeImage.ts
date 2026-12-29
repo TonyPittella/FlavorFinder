@@ -4,10 +4,8 @@ import { supabase } from "@/lib/supabase";
 const FALLBACK_URL =
   "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800&q=80";
 
-// Session-level cache: recipeId → image URL
 const imageCache = new Map<string, string>();
 
-// The recipe-image Edge Function searches Unsplash and saves the result to the DB
 async function fetchAndSaveImageUrl(recipeId: string, title: string): Promise<string> {
   try {
     const { data, error } = await supabase.functions.invoke("recipe-image", {
@@ -26,7 +24,6 @@ async function fetchAndSaveImageUrl(recipeId: string, title: string): Promise<st
   }
 }
 
-// In-flight dedup so 50 cards don't fire 50 requests for the same recipe
 const inFlight = new Map<string, Promise<string>>();
 
 function resolveImage(recipeId: string, title: string): Promise<string> {

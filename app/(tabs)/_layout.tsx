@@ -69,7 +69,7 @@ export default function TabLayout() {
       />
       <Tabs.Screen
         name="popular"
-        options={{ tabBarItemStyle: { display: "none" } }}  // hides from tab bar but keeps tab nav
+        options={{ tabBarItemStyle: { display: "none" } }}
       />
       <Tabs.Screen
         name="quick"

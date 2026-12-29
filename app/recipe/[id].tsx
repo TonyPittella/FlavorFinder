@@ -8,8 +8,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { supabase } from "@/lib/supabase";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
 interface Ingredient {
   id: string;
   name: string;
@@ -37,8 +35,6 @@ interface RecipeData {
   ingredients?: string[] | string;
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
 function parseIngredients(raw: string[] | string | null | undefined): Ingredient[] {
   if (!raw) return [];
   const list: string[] = Array.isArray(raw)
@@ -57,8 +53,6 @@ function parseSteps(instructions: string | string[] | null | undefined): RecipeS
         .filter(Boolean);
   return list.map((instruction, i) => ({ id: String(i), number: i + 1, instruction }));
 }
-
-// ─── Component ───────────────────────────────────────────────────────────────
 
 export default function RecipeDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -100,8 +94,6 @@ export default function RecipeDetail() {
     recipe?.difficulty?.toLowerCase() === "easy" ? "#16a34a" :
     recipe?.difficulty?.toLowerCase() === "medium" ? "#d97706" : "#dc2626";
 
-  // ─── Loading ───────────────────────────────────────────────────────────────
-
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
@@ -121,8 +113,6 @@ export default function RecipeDetail() {
     );
   }
 
-  // ─── Render ────────────────────────────────────────────────────────────────
-
   return (
     <View style={styles.container}>
       <Pressable onPress={() => router.back()} style={styles.backBtn}>
@@ -130,12 +120,9 @@ export default function RecipeDetail() {
       </Pressable>
 
       <ScrollView>
-        {/* Hero */}
         <ImageBackground
           source={
-            recipe.image_url
-              ? { uri: recipe.image_url }
-              : require("@/assets/images/react-logo.png")
+            recipe.image_url ? { uri: recipe.image_url } : undefined
           }
           style={styles.hero}
         >
@@ -183,7 +170,6 @@ export default function RecipeDetail() {
         </ImageBackground>
 
         <View style={styles.body}>
-          {/* Description / cuisine */}
           {(recipe.description || recipe.cuisine_type) && (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>About This Recipe</Text>
@@ -196,7 +182,6 @@ export default function RecipeDetail() {
             </View>
           )}
 
-          {/* Ingredients */}
           {ingredients.length > 0 && (
             <View style={styles.card}>
               <View style={styles.cardHeader}>
@@ -223,7 +208,6 @@ export default function RecipeDetail() {
             </View>
           )}
 
-          {/* Steps */}
           {steps.length > 0 && (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>Instructions</Text>
@@ -252,7 +236,6 @@ export default function RecipeDetail() {
             </View>
           )}
 
-          {/* Fallback if no structured data */}
           {ingredients.length === 0 && steps.length === 0 && recipe.instructions && (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>Instructions</Text>
@@ -266,7 +249,6 @@ export default function RecipeDetail() {
         </View>
       </ScrollView>
 
-      {/* Step detail modal */}
       <Modal visible={!!selectedStep} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
@@ -305,13 +287,11 @@ export default function RecipeDetail() {
   );
 }
 
-// ─── Styles ──────────────────────────────────────────────────────────────────
-
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#fef9f0" },
   loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#fef9f0" },
   backBtn: { position: "absolute", top: 52, left: 16, zIndex: 40, backgroundColor: "white", borderRadius: 24, padding: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 6, elevation: 4 },
-  hero: { height: 320, justifyContent: "flex-end" },
+  hero: { height: 320, justifyContent: "flex-end", backgroundColor: "#b91c1c" },
   favoriteBtn: { position: "absolute", top: 52, right: 16, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 24, padding: 10 },
   heroContent: { padding: 20 },
   heroTitle: { color: "white", fontSize: 24, fontWeight: "800", marginBottom: 10, textShadowColor: "rgba(0,0,0,0.4)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },

@@ -3,13 +3,11 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { RecipeCard, Recipe } from "../../components/RecipeCard";
 
-// Stub — replace with Supabase query
 const recipes: Recipe[] = [];
 
 export default function Popular() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Header */}
       <View style={styles.header}>
         <LinearGradient
           colors={["#7f1d1d", "#eab308"]}
@@ -25,7 +23,6 @@ export default function Popular() {
         </View>
       </View>
 
-      {/* Recipe List */}
       {recipes.length === 0 ? (
         <View style={styles.empty}>
           <Ionicons name="trending-up-outline" size={48} color="#d1d5db" />
