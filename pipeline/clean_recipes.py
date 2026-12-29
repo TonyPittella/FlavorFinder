@@ -132,7 +132,7 @@ DIETARY_MAP = {
     "egg free": "Egg Free", "gluten free": "Gluten Free", "kosher": "Kosher",
     "halal": "Halal", "no shell fish": "Shellfish Free", "very low carbs": "Low Carb", "low carb": "Low Carb",
     "low cholesterol": "Low Cholesterol", "high protein": "High Protein",
-    "high fiber": "High Fiber", "healthy": "Healthy", "nut free": "Nut Free", "low fat": "Low Fat",
+    "high fiber": "High Fiber", "healthy": "Healthy", "low fat": "Low Fat",
     "low sodium": "Low Sodium", "sugar free": "Sugar Free", "diabetic friendly": "Diabetic Friendly",
 }
 
